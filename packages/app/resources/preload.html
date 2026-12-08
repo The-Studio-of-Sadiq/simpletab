@@ -1,0 +1,26 @@
+<style>
+  .theia-preload {
+    background: radial-gradient(560px 360px at 35% 40%, #1D2A4A 0%, transparent 70%),
+      linear-gradient(125deg, #0E1424 0%, #131B30 60%, #0F1628 100%) !important;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .theia-preload::after { content: none !important; display: none !important; }
+  .st-preload { display: flex; flex-direction: column; align-items: center; gap: 16px;
+    font-family: "Inter", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .st-preload-brand { display: flex; align-items: center; gap: 18px; }
+  .st-preload svg { width: 56px; height: 61px; }
+  .st-preload-name { color: #F5F7FB; font-size: 40px; font-weight: 620; letter-spacing: -1.2px; }
+  .st-preload-bar { position: relative; width: 160px; height: 3px; border-radius: 3px;
+    background: rgba(255, 255, 255, 0.08); overflow: hidden; margin-top: 8px; }
+  .st-preload-bar::after { content: ""; position: absolute; inset: 0; width: 40%; border-radius: 3px;
+    background: linear-gradient(90deg, #3D8BFF, #7C5CF2); animation: st-preload-slide 1.4s ease-in-out infinite; }
+  @keyframes st-preload-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  @media (prefers-reduced-motion: reduce) { .st-preload-bar::after { animation: none; width: 100%; } }
+</style>
+<div class="st-preload" role="status" aria-label="SimpleTab is loading">
+  <div class="st-preload-brand">
+    <svg viewBox="-8 -8 176 192" aria-hidden="true"><defs><linearGradient id="st-pl-blue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3D8BFF"/><stop offset="1" stop-color="#1E66F5"/></linearGradient><linearGradient id="st-pl-violet" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8E6CF7"/><stop offset="1" stop-color="#6A47E0"/></linearGradient><linearGradient id="st-pl-violet2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C5CF2"/><stop offset="1" stop-color="#5B3BD6"/></linearGradient></defs><g stroke-linejoin="round" stroke-width="6"><path d="M4 40 L96 2 L154 30 L56 76 L4 100 Z" fill="url(#st-pl-blue)" stroke="url(#st-pl-blue)"/><path d="M62 89 L112 64 L156 86 L156 111 L106 136 L62 114 Z" fill="url(#st-pl-violet)" stroke="url(#st-pl-violet)"/><path d="M4 153 L56 128 L108 153 L56 179 Z" fill="url(#st-pl-violet2)" stroke="url(#st-pl-violet2)"/></g></svg>
+    <span class="st-preload-name">SimpleTab</span>
+  </div>
+  <div class="st-preload-bar"></div>
+</div>

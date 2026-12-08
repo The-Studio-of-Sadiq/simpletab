@@ -37,10 +37,16 @@
   },
   "theia": {
     "target": "electron",
+    "generator": {
+      "config": {
+        "preloadTemplate": "./resources/preload.html"
+      }
+    },
     "frontend": {
       "config": {
         "applicationName": "SimpleTab",
         "preferences": {
+          "security.workspace.trust.enabled": false,
           "files.exclude": {
             "**/.git": true,
             "**/.svn": true,
