@@ -386,6 +386,7 @@ export class TournamentStore {
 
   async createTournament(
     params: CreateTournamentParams,
+    options: { openWorkspace?: boolean } = {},
   ): Promise<CreateTournamentResult> {
     const result = await this.hostService.createTournament(params);
     this.refreshCounter += 1;
@@ -398,10 +399,17 @@ export class TournamentStore {
       error: null,
     };
     this.notify();
-    await this.openTournamentWorkspace(
-      result.workspaceDir ?? result.status.workspaceDir,
-    );
+    if (options.openWorkspace !== false) {
+      await this.openTournamentWorkspace(
+        result.workspaceDir ?? result.status.workspaceDir,
+      );
+    }
     return result;
+  }
+
+  /** Opens the open tournament's folder as the workspace (this may reload the window). */
+  async openCurrentTournamentWorkspace(): Promise<void> {
+    await this.openTournamentWorkspace(this.snapshot.status.workspaceDir);
   }
 
   async createDemoTournament(dir = ""): Promise<CreateDemoResult> {

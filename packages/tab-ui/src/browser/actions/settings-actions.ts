@@ -323,9 +323,67 @@ export const applyPresetAction = defineAction<ApplyPresetArgs, SubmitResult>({
   },
 });
 
+export interface CreateRoundArgs {
+  round: OpRound;
+}
+
+export const createRoundAction = defineAction<CreateRoundArgs, SubmitResult>({
+  id: "simpletab.settings.create-round",
+  labelKey: "action.settings.createRound",
+  page: SETTINGS_PAGE,
+  isEnabled(snapshot) {
+    return (
+      snapshot.state !== null &&
+      snapshot.status.open &&
+      (stateHasPermission(snapshot.state, "rounds.manage") ||
+        stateHasPermission(snapshot.state, "settings.edit"))
+    );
+  },
+  async prompt(ctx) {
+    const state = stateOf(ctx);
+    const name = await inputRequired(ctx, t("action.settings.roundNamePrompt"), undefined);
+    if (name === undefined) {
+      return undefined;
+    }
+    const abbr = await inputRequired(ctx, t("action.settings.roundAbbrPrompt"), undefined);
+    if (abbr === undefined) {
+      return undefined;
+    }
+    const stage = await ctx.prompts.pick(
+      [
+        { label: t("action.settings.stagePreliminary"), value: "preliminary" as const },
+        { label: t("action.settings.stageElimination"), value: "elimination" as const },
+      ],
+      t("action.settings.roundStagePrompt"),
+    );
+    if (stage === undefined) {
+      return undefined;
+    }
+    const nextSeq = state.rounds.reduce((max, round) => Math.max(max, round.seq), 0) + 1;
+    const roundId = newRoundId(state.tournament.id, nextSeq, state.rounds);
+    const round = createRoundRecord({
+      tournamentId: state.tournament.id,
+      roundSeq: nextSeq,
+      name: name.trim(),
+      abbr: abbr.trim(),
+      stage,
+      defaultDrawRule: state.tournament.preferences.drawRule,
+      id: roundId,
+    });
+    return { round };
+  },
+  run(ctx, { round }) {
+    return ctx.store.submit({
+      type: "round.create",
+      payload: { round },
+    });
+  },
+});
+
 export const SETTINGS_ACTIONS = [
   updateSettingsAction,
   resaveBallotsAction,
   addEliminationRoundsAction,
+  createRoundAction,
   applyPresetAction,
 ] as const;

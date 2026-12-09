@@ -319,5 +319,11 @@
   "action.settings.update": "টুর্নামেন্ট সেটিংস হালনাগাদ করুন",
   "action.settings.resaveBallots": "ব্যালট পুনরায় সংরক্ষণ করুন",
   "action.settings.addEliminationRounds": "এলিমিনেশন রাউন্ড যোগ করুন",
+  "action.settings.createRound": "একটি রাউন্ড তৈরি করুন",
+  "action.settings.roundNamePrompt": "রাউন্ডের নাম",
+  "action.settings.roundAbbrPrompt": "রাউন্ডের সংক্ষিপ্ত রূপ",
+  "action.settings.roundStagePrompt": "রাউন্ডের পর্যায় বেছে নিন",
+  "action.settings.stagePreliminary": "প্রাথমিক",
+  "action.settings.stageElimination": "এলিমিনেশন",
   "action.settings.applyPreset": "নিয়মের প্রিসেট প্রয়োগ করুন"
 }

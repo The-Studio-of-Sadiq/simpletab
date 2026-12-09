@@ -118,4 +118,47 @@ export class PageNavigator {
     // the palette path, which reports "Done: Open the … page." in a notification on every click.
     await this.commandService.executeCommand(PAGE_COMMANDS[page], {});
   }
+
+  /**
+   * Opens the open tournament's folder as the workspace, then `page`. Opening a different folder
+   * reloads the window, so the page is also remembered for the reloaded window to open
+   * (`openPendingPage`, called at start-up).
+   */
+  async openTournamentThenPage(page: SimpleTabPage): Promise<void> {
+    writePendingPage(page);
+    await this.store.openCurrentTournamentWorkspace();
+    await this.openPage(page);
+  }
+
+  /** Opens the page remembered by `openTournamentThenPage` before a reload, once. */
+  async openPendingPage(): Promise<void> {
+    const page = takePendingPage();
+    if (page !== null) {
+      await this.openPage(page);
+    }
+  }
+}
+
+const PENDING_PAGE_KEY = "simpletab.pendingPage";
+
+function isSimpleTabPage(value: string): value is SimpleTabPage {
+  return Object.prototype.hasOwnProperty.call(PAGE_COMMANDS, value);
+}
+
+function writePendingPage(page: SimpleTabPage): void {
+  try {
+    window.sessionStorage.setItem(PENDING_PAGE_KEY, page);
+  } catch {
+    // Storage can be unavailable; the page then simply is not reopened after a reload.
+  }
+}
+
+function takePendingPage(): SimpleTabPage | null {
+  try {
+    const value = window.sessionStorage.getItem(PENDING_PAGE_KEY);
+    window.sessionStorage.removeItem(PENDING_PAGE_KEY);
+    return value !== null && isSimpleTabPage(value) ? value : null;
+  } catch {
+    return null;
+  }
 }

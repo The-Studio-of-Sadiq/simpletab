@@ -319,5 +319,11 @@
   "action.settings.update": "Update tournament settings",
   "action.settings.resaveBallots": "Re-save ballots",
   "action.settings.addEliminationRounds": "Add elimination rounds",
+  "action.settings.createRound": "Create a round",
+  "action.settings.roundNamePrompt": "Round name",
+  "action.settings.roundAbbrPrompt": "Round abbreviation",
+  "action.settings.roundStagePrompt": "Choose round stage",
+  "action.settings.stagePreliminary": "Preliminary",
+  "action.settings.stageElimination": "Elimination",
   "action.settings.applyPreset": "Apply a rules preset"
 }

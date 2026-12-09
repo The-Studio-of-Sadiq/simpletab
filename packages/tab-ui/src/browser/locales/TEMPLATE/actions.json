@@ -319,5 +319,11 @@
   "action.settings.update": "",
   "action.settings.resaveBallots": "",
   "action.settings.addEliminationRounds": "",
+  "action.settings.createRound": "",
+  "action.settings.roundNamePrompt": "",
+  "action.settings.roundAbbrPrompt": "",
+  "action.settings.roundStagePrompt": "",
+  "action.settings.stagePreliminary": "",
+  "action.settings.stageElimination": "",
   "action.settings.applyPreset": ""
 }

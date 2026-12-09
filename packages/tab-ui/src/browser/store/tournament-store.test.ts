@@ -282,6 +282,23 @@ describe("TournamentStore", () => {
       "/tmp/new-tourney",
       "/tmp/demo",
     ]);
+
+    // The wizard defers the folder (opening it reloads the window) until its choices are saved.
+    openWorkspaceFolders.length = 0;
+    await store.createTournament(
+      {
+        name: "New Tourney",
+        slug: "new-tourney",
+        format: "bp",
+        presetId: "bp",
+        prelimRounds: 4,
+        directory: "/tmp/new-tourney",
+      },
+      { openWorkspace: false },
+    );
+    expect(openWorkspaceFolders).toEqual([]);
+    await store.openCurrentTournamentWorkspace();
+    expect(openWorkspaceFolders).toEqual(["/tmp/new-tourney"]);
     store.dispose();
   });
 

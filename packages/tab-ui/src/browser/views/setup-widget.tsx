@@ -12,6 +12,7 @@ import { PromotePanel, ReplacedBanner } from "../components/promote-panel";
 import { SetupView } from "../components/setup-view";
 import { onLocaleChange, t } from "../i18n";
 import { TournamentStore } from "../store/tournament-store";
+import { PageNavigator } from "../workflow/page-navigation";
 
 @injectable()
 export class SetupWidget extends ReactWidget {
@@ -27,6 +28,7 @@ export class SetupWidget extends ReactWidget {
     @inject(FileDialogService)
     @optional()
     private readonly fileDialogService?: FileDialogService,
+    @inject(PageNavigator) @optional() private readonly navigator?: PageNavigator,
   ) {
     super();
     this.run = commandActionRunner(commands);
@@ -124,6 +126,8 @@ export class SetupWidget extends ReactWidget {
         state={snapshot.state}
         status={snapshot.status}
         run={this.run}
+        onNavigate={(page, opts) => { void this.navigator?.openPage(page, opts); }}
+        onFinishCreate={(page) => { void this.navigator?.openTournamentThenPage(page); }}
         onPickDirectory={
           this.fileDialogService ? () => this.pickDirectory() : undefined
         }

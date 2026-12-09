@@ -61,7 +61,13 @@ function presetsForFormat(format: SimpleTabFormatChoice): RulesPreset[] {
   });
 }
 
-export interface CreateTournamentInput extends CreateTournamentParams {}
+export interface CreateTournamentInput extends CreateTournamentParams {
+  /**
+   * Leave the new tournament's folder unopened. Opening it reloads the window, so the wizard sets
+   * this, saves its remaining choices first, and opens the folder when the user moves on.
+   */
+  deferWorkspace?: boolean;
+}
 
 export function validateCreateInput(input: CreateTournamentInput): {
   name?: string;
@@ -98,7 +104,7 @@ function refusalResult(error: unknown): { ok: false; code: "INVALID"; errors: st
     : null;
 }
 
-export const createTournamentAction: SimpleTabAction<CreateTournamentInput, CreateTournamentActionResult> = defineAction({
+export const createTournamentAction: SimpleTabAction<CreateTournamentInput, CreateTournamentActionResult> = defineAction<CreateTournamentInput, CreateTournamentActionResult>({
   id: "simpletab.setup.create-tournament",
   labelKey: "action.setup.createTournament",
   page: SETUP_PAGE,
@@ -153,7 +159,9 @@ export const createTournamentAction: SimpleTabAction<CreateTournamentInput, Crea
       directory: args.directory.trim(),
     };
     try {
-      const result = await ctx.store.createTournament(params);
+      const result = await ctx.store.createTournament(params, {
+        openWorkspace: args.deferWorkspace !== true,
+      });
       return { ok: true, result };
     } catch (error) {
       const refused = refusalResult(error);

@@ -49,4 +49,34 @@ describe("PageNavigator", () => {
     expect(pageFromWidgetId("unknown-widget")).toBeNull();
     expect(pageFromWidgetId(undefined)).toBeNull();
   });
+
+  it("opens the tournament folder, then the page, and reopens that page once after a reload", async () => {
+    window.sessionStorage.clear();
+    const order: string[] = [];
+    const store = {
+      setSelectedRoundId: vi.fn(),
+      openCurrentTournamentWorkspace: vi.fn(async () => {
+        order.push("folder");
+      }),
+    } as unknown as TournamentStore;
+    const executeCommand = vi.fn(async (id: string) => {
+      order.push(id);
+      return undefined;
+    });
+    const commands = { executeCommand } as unknown as CommandService;
+
+    const navigator = new PageNavigator(store, commands);
+    await navigator.openTournamentThenPage("participants");
+    expect(order).toEqual(["folder", "simpletab.participants.open"]);
+
+    // After the window reloads, start-up reopens the remembered page, and only once.
+    const reloaded = new PageNavigator(store, commands);
+    await reloaded.openPendingPage();
+    await reloaded.openPendingPage();
+    expect(order).toEqual([
+      "folder",
+      "simpletab.participants.open",
+      "simpletab.participants.open",
+    ]);
+  });
 });

@@ -552,3 +552,76 @@ body {
     transition: none;
   }
 }
+
+
+/* ---- New-tournament wizard (amendment 8, part 4) ---- */
+.simpletab-wizard-steps {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 24px;
+  padding: 0;
+}
+.simpletab-wizard-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 6px;
+  border: 1px solid var(--st-border);
+  border-radius: 999px;
+  color: var(--st-muted);
+  font-size: 12.5px;
+}
+.simpletab-wizard-step-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--st-border-strong);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.simpletab-wizard-step.is-completed {
+  color: var(--theia-foreground);
+}
+.simpletab-wizard-step.is-completed .simpletab-wizard-step-marker {
+  border-color: transparent;
+  background: rgba(47, 123, 255, 0.14);
+  color: var(--st-blue);
+}
+.simpletab-wizard-step.is-current {
+  border-color: var(--st-blue);
+  color: var(--theia-foreground);
+  font-weight: 600;
+}
+.simpletab-wizard-step.is-current .simpletab-wizard-step-marker {
+  border-color: transparent;
+  background: var(--st-blue);
+  color: #ffffff;
+}
+.simpletab-wizard-step .codicon {
+  font-size: 12px;
+}
+/* The step heading takes focus on each step change so screen readers announce it; it is not a
+   control, so it shows no focus ring. */
+.simpletab-form h3[tabindex="-1"]:focus,
+.simpletab-form h3[tabindex="-1"]:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.simpletab-wizard-radio-list {
+  display: grid;
+  gap: 10px;
+}
+.simpletab-wizard-radio-item {
+  display: grid;
+  gap: 2px;
+}
+.simpletab-wizard-radio-item > .simpletab-hint {
+  margin: 0;
+  padding-left: 26px;
+}

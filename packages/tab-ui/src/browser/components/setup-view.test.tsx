@@ -5,10 +5,7 @@ import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { ActionResult, ActionRunner } from "../actions/action";
 import { restartSimpleTabAction } from "../actions/extensions-actions";
-import {
-  createTournamentAction,
-  openTournamentAction,
-} from "../actions/setup-actions";
+import { openTournamentAction } from "../actions/setup-actions";
 import { t } from "../i18n";
 import { SetupView } from "./setup-view";
 
@@ -48,29 +45,6 @@ describe("SetupView extensions hosting guard", () => {
     );
   });
 
-  it("shows the translated refusal and a Restart button when creating is refused", async () => {
-    const { run, calls } = runnerFor(refused());
-    render(
-      <SetupView
-        state={null}
-        status={{ open: false, locks: [] }}
-        run={run}
-      />,
-    );
-    fireEvent.change(screen.getByLabelText(t("setup.nameLabel")), {
-      target: { value: "Example" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: t("setup.createButton") }));
-    await waitFor(() =>
-      expect(calls.some((call) => call.id === createTournamentAction.id)).toBe(true),
-    );
-    expect(screen.getByText(t("extensions.refusedToHost"))).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: t("extensions.restart") }));
-    await waitFor(() =>
-      expect(calls).toContainEqual({ id: restartSimpleTabAction.id, args: {} }),
-    );
-  });
-
   it("shows the translated refusal and a Restart button when opening is refused", async () => {
     const { run, calls } = runnerFor(refused());
     render(
@@ -92,7 +66,7 @@ describe("SetupView extensions hosting guard", () => {
     );
   });
 
-  it("keeps only create/open on Setup and removes the settings form and primary break size", () => {
+  it("shows the open tournament summary and navigation choices", () => {
     const state = {
       seq: 1,
       roleId: "host_owner",
@@ -129,7 +103,7 @@ describe("SetupView extensions hosting guard", () => {
         createdAt: "2026-10-01T00:00:00.000Z",
         updatedAt: "2026-10-01T00:00:00.000Z",
       },
-      rounds: [],
+        rounds: [{ id: "r1", stage: "preliminary", cancelled: false }],
       teams: [],
       adjudicators: [],
       institutions: [],
@@ -143,9 +117,17 @@ describe("SetupView extensions hosting guard", () => {
     const { run } = runnerFor({ ok: true });
     render(<SetupView state={state} status={{ open: true, locks: [] }} run={run} />);
 
-    expect(screen.getByRole("button", { name: t("setup.createButton") })).toBeTruthy();
+    expect(screen.getByRole("button", { name: t("setup.wizard.openSettings") })).toBeTruthy();
+    expect(screen.getByRole("button", { name: t("setup.wizard.createAnother") })).toBeTruthy();
     expect(screen.getByRole("button", { name: t("setup.openExisting") })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: t("setup.settingsSectionTitle") })).toBeNull();
-    expect(screen.queryByLabelText(t("setup.breakSizeLabel"))).toBeNull();
+    expect(screen.getByText(t("setup.wizard.tournamentSummary", { format: "BP", rounds: 1, folder: "setup-open" }))).toBeTruthy();
+  });
+
+  it("offers the wizard card when no tournament is open", () => {
+    const { run } = runnerFor({ ok: true });
+    render(<SetupView state={null} status={{ open: false, locks: [] }} run={run} />);
+    expect(screen.getByRole("button", { name: t("setup.wizard.start") })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: t("setup.wizard.start") }));
+    expect(screen.getByRole("heading", { name: t("setup.wizard.stepBasics") })).toBeTruthy();
   });
 });

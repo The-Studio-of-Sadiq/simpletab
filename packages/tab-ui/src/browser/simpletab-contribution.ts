@@ -1,3 +1,4 @@
+import { PageNavigator } from "./workflow/page-navigation";
 import { CredentialsService } from "@simpletab/host/lib/common/credentials-protocol";
 import type { HostStatus } from "@simpletab/host/lib/common/host-protocol";
 import { ProjectorService } from "@simpletab/host/lib/common/projector-protocol";
@@ -447,6 +448,10 @@ export class SimpleTabContribution
   @optional()
   protected readonly projectorService?: ProjectorService;
 
+  @inject(PageNavigator)
+  @optional()
+  protected readonly pageNavigator?: PageNavigator;
+
   private lastPushedProjectorSeq: number | null = null;
   private lastPushedProjectorOpen: boolean | null = null;
 
@@ -481,6 +486,8 @@ export class SimpleTabContribution
       await this.setupContribution.openView({ activate: true, reveal: true });
     } else {
       await this.openView({ activate: true, reveal: true });
+      // A page chosen just before the window reloaded into the tournament's folder (wizard).
+      await this.pageNavigator?.openPendingPage();
     }
 
     if (this.credentialsService !== undefined) {
