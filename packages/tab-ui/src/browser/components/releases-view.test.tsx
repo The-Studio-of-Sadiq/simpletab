@@ -201,4 +201,61 @@ describe("ReleasesView", () => {
       breakCategoryIds: ["bc-open"],
     });
   });
+
+  it("provides per-round draw release and motions release controls", async () => {
+    const state = makeReleasesState();
+    const { submitted, store } = fakeStore(state, {
+      ok: true,
+      seq: 11,
+      writes: [],
+      committedPayload: null,
+    });
+
+    render(
+      <ReleasesView
+        state={state}
+        status={EMPTY_STATUS}
+        run={directRunner(store)}
+        nowIso="2026-10-01T10:00:00.000Z"
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Round 1 Draw to teams (draw_teams_released)" }),
+    );
+    await waitFor(() => {
+      expect(submitted).toHaveLength(1);
+    });
+    expect(submitted[0]).toEqual({
+      type: "draw.release_teams",
+      expectedVersions: { "round:r1": 1 },
+      payload: { roundId: "r1" },
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Round 1 Public draw (draw_released)" }),
+    );
+    await waitFor(() => {
+      expect(submitted).toHaveLength(2);
+    });
+    expect(submitted[1]).toEqual({
+      type: "draw.release",
+      expectedVersions: { "round:r1": 1 },
+      payload: { roundId: "r1" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Release motions" }));
+    await waitFor(() => {
+      expect(submitted).toHaveLength(3);
+    });
+    expect(submitted[2]).toEqual({
+      type: "motion.set_round_status",
+      expectedVersions: { "round:r1": 1 },
+      payload: {
+        roundId: "r1",
+        status: "motions_released",
+        now: "2026-10-01T10:00:00.000Z",
+      },
+    });
+  });
 });

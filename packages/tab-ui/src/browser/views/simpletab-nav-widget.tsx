@@ -21,6 +21,8 @@ import {
 export { SimpleTabNavView, type SimpleTabNavViewProps } from "../components/simpletab-nav-view";
 
 export const SIMPLETAB_OPEN_SETUP_COMMAND = "simpletab.setup.open";
+export const SIMPLETAB_OPEN_SETTINGS_COMMAND = "simpletab.settings.open";
+export const SIMPLETAB_OPEN_ONLINE_COMMAND = "simpletab.online.open";
 export const SIMPLETAB_OPEN_PARTICIPANTS_COMMAND = "simpletab.participants.open";
 export const SIMPLETAB_OPEN_CHECKIN_COMMAND = "simpletab.checkin.open";
 export const SIMPLETAB_OPEN_DRAW_COMMAND = "simpletab.draw.open";

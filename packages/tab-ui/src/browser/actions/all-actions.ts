@@ -17,6 +17,7 @@ import { PARTICIPANT_ACTIONS } from "./participants-actions";
 import { PROJECTOR_ACTIONS } from "./projector-actions";
 import { PROPOSALS_ACTIONS } from "./proposals-actions";
 import { RELEASES_ACTIONS } from "./releases-actions";
+import { SETTINGS_ACTIONS } from "./settings-actions";
 import { SETUP_ACTIONS } from "./setup-actions";
 import { STATUS_ACTIONS } from "./status-actions";
 import { RESULTS_ACTIONS } from "./results-actions";
@@ -43,6 +44,7 @@ export const ALL_ACTIONS: readonly AnyAction[] = [
   ...PARTICIPANT_ACTIONS,
   ...CSV_IMPORT_ACTIONS,
   ...LINKS_ACTIONS,
+  ...SETTINGS_ACTIONS,
   ...SETUP_ACTIONS,
 ];
 

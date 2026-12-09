@@ -21,6 +21,8 @@ function openAction(id: string, labelKey: string, widgetId: string): OpenAction 
 }
 
 export const openSetupPageAction = openAction("simpletab.setup.open", "action.nav.openSetup", "simpletab-setup-widget");
+export const openSettingsPageAction = openAction("simpletab.settings.open", "action.nav.openSettings", "simpletab-settings-widget");
+export const openOnlinePageAction = openAction("simpletab.online.open", "action.nav.openOnline", "simpletab-online-widget");
 export const openParticipantsPageAction = openAction("simpletab.participants.open", "action.nav.openParticipants", "simpletab-participants-widget");
 export const openCheckinPageAction = openAction("simpletab.checkin.open", "action.nav.openCheckin", "simpletab-checkin-widget");
 export const openDrawPageAction = openAction("simpletab.draw.open", "action.nav.openDraw", "simpletab-draw-widget");
@@ -43,6 +45,8 @@ export const openExtensionsPageAction = openAction("simpletab.extensions.open", 
 
 export const NAVIGATION_ACTIONS = [
   openSetupPageAction,
+  openSettingsPageAction,
+  openOnlinePageAction,
   openParticipantsPageAction,
   openCheckinPageAction,
   openDrawPageAction,

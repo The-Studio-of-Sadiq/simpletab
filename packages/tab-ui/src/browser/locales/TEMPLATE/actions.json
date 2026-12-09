@@ -277,6 +277,8 @@
   "action.credentials.confirmClearTitle": "",
   "action.credentials.confirmClearMessage": "",
   "action.nav.openSetup": "",
+  "action.nav.openSettings": "",
+  "action.nav.openOnline": "",
   "action.nav.openParticipants": "",
   "action.nav.openCheckin": "",
   "action.nav.openDraw": "",
@@ -313,5 +315,9 @@
   "action.extensions.nothingToInstall": "",
   "action.extensions.nothingInstalled": "",
   "action.extensions.notFound": "",
-  "action.draw.nothingToRestore": ""
+  "action.draw.nothingToRestore": "",
+  "action.settings.update": "",
+  "action.settings.resaveBallots": "",
+  "action.settings.addEliminationRounds": "",
+  "action.settings.applyPreset": ""
 }

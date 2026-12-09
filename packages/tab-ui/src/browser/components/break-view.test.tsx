@@ -296,7 +296,7 @@ describe("BreakView", () => {
     });
   });
 
-  it("shows excluded remarks, supports break.compute, break.clear, break.categories_save, elimination.advance, and lock cancel", async () => {
+  it("shows excluded remarks, supports break.compute, break.clear, elimination.advance, lock cancel, and Settings links", async () => {
     const submitted: OpRequest[] = [];
     const onSubmitOp = vi.fn(async (req: OpRequest): Promise<SubmitResult> => {
       submitted.push(req);
@@ -348,6 +348,8 @@ describe("BreakView", () => {
       ],
     };
 
+    const onNavigate = vi.fn();
+
     render(
       <BreakView
         state={state}
@@ -357,6 +359,7 @@ describe("BreakView", () => {
           submit: onSubmitOp,
           cancelLong: onCancelLock,
         })}
+        onNavigate={onNavigate}
         nowIso="2026-10-01T10:00:00.000Z"
       />,
     );
@@ -394,15 +397,31 @@ describe("BreakView", () => {
       );
     });
 
-    // Save new break category
-    fireEvent.change(screen.getByLabelText("Name"), {
-      target: { value: "Novice" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Add category" }));
-    await waitFor(() => {
-      expect(submitted.some((op) => op.type === "break.categories_save")).toBe(
-        true,
-      );
-    });
+    // Category editor moved to Settings; BreakView links to Settings
+    expect(screen.queryByRole("button", { name: "Add category" })).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit break categories in Settings" }),
+    );
+    expect(onNavigate).toHaveBeenCalledWith("settings");
+  });
+
+  it("shows Set up the break link to Settings when no break categories exist", () => {
+    const emptyState = makeTwoTeamBreakState({ breakCategories: [] });
+    const onNavigate = vi.fn();
+    render(
+      <BreakView
+        state={emptyState}
+        status={EMPTY_STATUS}
+        run={runnerFor({
+          state: emptyState,
+          submit: async () => ({ ok: true, seq: 13, writes: [], committedPayload: null }),
+        })}
+        onNavigate={onNavigate}
+      />,
+    );
+
+    expect(screen.getByText("No break categories configured yet.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Set up the break" }));
+    expect(onNavigate).toHaveBeenCalledWith("settings");
   });
 });

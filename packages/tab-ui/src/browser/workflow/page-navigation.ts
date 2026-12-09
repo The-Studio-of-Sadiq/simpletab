@@ -4,6 +4,8 @@ import { TournamentStore } from "../store/tournament-store";
 
 export type SimpleTabPage =
   | "setup"
+  | "settings"
+  | "online"
   | "participants"
   | "checkin"
   | "draw"
@@ -35,6 +37,8 @@ export type PageNavigateHandler = (
 
 export const PAGE_COMMANDS: Readonly<Record<SimpleTabPage, string>> = {
   setup: "simpletab.setup.open",
+  settings: "simpletab.settings.open",
+  online: "simpletab.online.open",
   participants: "simpletab.participants.open",
   checkin: "simpletab.checkin.open",
   draw: "simpletab.draw.open",
@@ -58,6 +62,8 @@ export const PAGE_COMMANDS: Readonly<Record<SimpleTabPage, string>> = {
 
 export const PAGE_WIDGET_IDS: Readonly<Record<SimpleTabPage, string>> = {
   setup: "simpletab-setup-widget",
+  settings: "simpletab-settings-widget",
+  online: "simpletab-online-widget",
   participants: "simpletab-participants-widget",
   checkin: "simpletab-checkin-widget",
   draw: "simpletab-draw-widget",

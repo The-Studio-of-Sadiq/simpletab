@@ -311,6 +311,8 @@ export const SimpleTabNavView: React.FC<SimpleTabNavViewProps> = ({
       heading: t("nav.groupPrepare"),
       items: [
         ...plainItem("setup", t("nav.openSetup")),
+        ...plainItem("settings", t("nav.openSettings")),
+        ...plainItem("online", t("nav.openOnline")),
         ...plainItem("participants", t("nav.openParticipants")),
       ],
     },

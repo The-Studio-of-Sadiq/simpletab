@@ -23,6 +23,7 @@ import {
 } from "./test-context";
 import { AllocationView } from "../components/allocation-view";
 import { AssistantView } from "../components/assistant-view";
+import { BreakCategoryEditor } from "../components/break-category-editor";
 import { BreakView } from "../components/break-view";
 import { ChangelogView } from "../components/changelog-view";
 import { CheckinView } from "../components/checkin-view";
@@ -36,6 +37,7 @@ import { FeedbackView } from "../components/feedback-view";
 import { JoinHostPanel } from "../components/join-host-panel";
 import { LinksView } from "../components/links-view";
 import { MotionsView } from "../components/motions-view";
+import { OnlineView } from "../components/online-view";
 import { ParticipantsView } from "../components/participants-view";
 import { ProjectorControlView } from "../components/projector-control-view";
 import { ProjectorView } from "../components/projector-view";
@@ -43,6 +45,7 @@ import { ProposalsView } from "../components/proposals-view";
 import { QrScanner } from "../components/qr-scanner";
 import { ReleasesView } from "../components/releases-view";
 import { ResultsView } from "../components/results-view";
+import { SettingsView } from "../components/settings-view";
 import { SetupView } from "../components/setup-view";
 import { SimpleTabNavView } from "../components/simpletab-nav-view";
 import { StandingsView } from "../components/standings-view";
@@ -537,7 +540,13 @@ describe("M8 action inventory", () => {
     const run = vi.fn(async (): Promise<ActionResult> => ({ ok: true })) as unknown as ActionRunner;
     const state = {
       ...inventoryState(),
-      permissions: [...(inventoryState().permissions ?? []), "credentials.manage"],
+      permissions: [
+        ...(inventoryState().permissions ?? []),
+        "credentials.manage",
+        "settings.edit",
+        "break.manage",
+        "releases.manage",
+      ],
     } as unknown as ProjectedState;
     const status: HostStatus = { open: true, locks: [] };
 
@@ -549,6 +558,27 @@ describe("M8 action inventory", () => {
       {
         name: "assistant",
         element: <AssistantView state={state} canScan run={run} renderScanner={() => null} />,
+      },
+      {
+        name: "break category editor",
+        element: <BreakCategoryEditor state={state} canEdit run={run} />,
+      },
+      {
+        name: "settings",
+        element: <SettingsView state={state} status={status} run={run} />,
+      },
+      {
+        name: "online",
+        element: (
+          <OnlineView
+            state={state}
+            status={{
+              ...status,
+              onlineSettings: { ...DEFAULT_ONLINE_SETTINGS, githubArchive: true },
+            }}
+            run={run}
+          />
+        ),
       },
       {
         name: "credentials",

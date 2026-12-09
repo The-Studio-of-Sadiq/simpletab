@@ -5,7 +5,6 @@ import { inject, injectable, optional, postConstruct } from "@theia/core/shared/
 import * as React from "@theia/core/shared/react";
 import type { ActionRunner } from "../actions/action";
 import { commandActionRunner } from "../actions/action-runner";
-import { ArchivePanel } from "../components/archive-panel";
 import { PublishPanel } from "../components/publish-panel";
 import { ReleasesView } from "../components/releases-view";
 import { stateHasPermission } from "../lib/permissions";
@@ -60,7 +59,6 @@ export class ReleasesWidget extends ReactWidget {
   }
 
   private readonly loadPublishStatus = () => this.store.getPublishStatus();
-  private readonly loadArchiveStatus = () => this.store.getArchiveStatus();
 
   protected override render(): React.ReactNode {
     const snapshot = this.store.getSnapshot();
@@ -72,13 +70,6 @@ export class ReleasesWidget extends ReactWidget {
           canManage={stateHasPermission(snapshot.state, "releases.manage")}
           onlineSettings={snapshot.status.onlineSettings ?? DEFAULT_ONLINE_SETTINGS}
           loadStatus={this.loadPublishStatus}
-          run={this.run}
-        />
-        <ArchivePanel
-          open={snapshot.status.open}
-          canManage={stateHasPermission(snapshot.state, "releases.manage")}
-          onlineSettings={snapshot.status.onlineSettings ?? DEFAULT_ONLINE_SETTINGS}
-          loadStatus={this.loadArchiveStatus}
           run={this.run}
         />
         <ReleasesView

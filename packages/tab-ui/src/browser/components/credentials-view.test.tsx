@@ -15,15 +15,12 @@ import {
 import * as React from "react";
 import {
   clearCredentialSecretAction,
-  normalizeOnlinePatch,
   setCredentialSecretAction,
   testCredentialSecretAction,
-  updateOnlineSettingsAction,
   type ClearSecretArgs,
   type SecretFormValues,
   type SetSecretArgs,
   type TestSecretArgs,
-  type UpdateOnlineSettingsArgs,
 } from "../actions/credentials-actions";
 import type { ActionRunner } from "../actions/action";
 import { t } from "../i18n";
@@ -100,7 +97,6 @@ interface RunnerHandlers {
   set?: (name: CredentialName, values: SecretFormValues) => void;
   clear?: (name: CredentialName) => void;
   test?: (name: CredentialName) => CredentialTestResult;
-  update?: (patch: Partial<OnlineSettings>) => void;
 }
 
 function testRunner(handlers: RunnerHandlers): ActionRunner {
@@ -127,22 +123,6 @@ function testRunner(handlers: RunnerHandlers): ActionRunner {
               test,
               errors: [test.error ?? t("credentials.testFailedGeneric")],
             };
-      }
-      case updateOnlineSettingsAction.id: {
-        const { patch } = args as UpdateOnlineSettingsArgs;
-        const normalized = normalizeOnlinePatch(patch);
-        if (normalized.errorKey !== undefined || normalized.patch === undefined) {
-          return {
-            ok: false,
-            errors: [t(normalized.errorKey ?? "credentials.validationEmpty")],
-          };
-        }
-        handlers.update?.(normalized.patch);
-        return {
-          ok: true,
-          status: [],
-          onlineSettings: { ...DEFAULT_ONLINE_SETTINGS, ...normalized.patch },
-        };
       }
       default:
         throw new Error(`Unexpected action ${action.id}`);
@@ -179,14 +159,14 @@ describe("CredentialsView", () => {
     }
   });
 
-  it("sends secret once without rendering it, shows set/not-set and Test results, and persists online switches", async () => {
+  it("sends secret once without rendering it, shows set/not-set and Test results, and links to Online without rendering switches", async () => {
     let creds = initialCredentials();
-    let online: OnlineSettings = { ...DEFAULT_ONLINE_SETTINGS };
     const secret = "my-ultra-secret-cdn-token-value-42";
+    const onNavigate = vi.fn();
 
     const Harness: React.FC = () => {
       const [credState, setCredState] = React.useState(creds);
-      const [statusState, setStatusState] = React.useState(() => makeStatus(online));
+      const statusState = React.useMemo(() => makeStatus(), []);
 
       return (
         <CredentialsView
@@ -194,6 +174,7 @@ describe("CredentialsView", () => {
           status={statusState}
           available={true}
           credentialsStatus={credState}
+          onNavigate={onNavigate}
           run={testRunner({
             set: (name) => {
               creds = credState.map((entry) =>
@@ -223,10 +204,6 @@ describe("CredentialsView", () => {
               setCredState(creds);
               return ok ? { ok: true } : { ok: false, error };
             },
-            update: (patch) => {
-              online = { ...online, ...patch };
-              setStatusState(makeStatus(online));
-            },
           })}
         />
       );
@@ -234,20 +211,21 @@ describe("CredentialsView", () => {
 
     const { container } = render(<Harness />);
 
-    // Initially all 5 credentials report "Not set" and all online switches default OFF
+    // Initially all 5 credentials report "Not set"; online switches moved to Online page
     expect(screen.getAllByText("Not set")).toHaveLength(5);
-    const portalCheckbox = screen.getByLabelText(/Private ballot portal/i) as HTMLInputElement;
-    const liveSiteCheckbox = screen.getByLabelText(/Live public site/i) as HTMLInputElement;
-    const archiveCheckbox = screen.getByLabelText(/GitHub archive/i) as HTMLInputElement;
-    const regCheckbox = screen.getByLabelText(/Online registration/i) as HTMLInputElement;
-    expect(portalCheckbox.checked).toBe(false);
-    expect(liveSiteCheckbox.checked).toBe(false);
-    expect(archiveCheckbox.checked).toBe(false);
-    expect(regCheckbox.checked).toBe(false);
+    expect(screen.queryByLabelText(/Private ballot portal/i)).toBeNull();
+    expect(screen.queryByLabelText(/Live public site/i)).toBeNull();
+    expect(screen.queryByLabelText(/GitHub archive/i)).toBeNull();
+    expect(screen.queryByLabelText(/Online registration/i)).toBeNull();
+    expect(screen.queryByLabelText("Ballot collection")).toBeNull();
+    expect(screen.queryByLabelText("Public site host name")).toBeNull();
 
-    // Checklist shows 48h warning & M3 disabled note
+    // Checklist shows 48h warning, M3 disabled note, and Online features link
     expect(screen.getByText(/at least 48 hours before your event/i)).toBeTruthy();
     expect(screen.getByText(/Online service arrives in M3/i)).toBeTruthy();
+    expect(screen.getByText(/Online features are switched on in Online/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open Online" }));
+    expect(onNavigate).toHaveBeenCalledWith("online");
 
     // Set CDN token via masked input; secret must never appear in DOM text
     const setButtons = screen.getAllByRole("button", { name: "Set" });
@@ -278,28 +256,16 @@ describe("CredentialsView", () => {
     await waitFor(() => {
       expect(screen.getByText(/Failed: Credential is not set\./)).toBeTruthy();
     });
-
-    // Toggle online switches -> persists
-    fireEvent.click(portalCheckbox);
-    await waitFor(() => {
-      expect(portalCheckbox.checked).toBe(true);
-    });
-    fireEvent.change(screen.getByLabelText("Ballot collection"), {
-      target: { value: "qr_only" },
-    });
-    await waitFor(() => {
-      expect((screen.getByLabelText("Ballot collection") as HTMLSelectElement).value).toBe(
-        "qr_only",
-      );
-    });
   });
 
-  it("renders approval pending timestamp in setup checklist when keyRequestedAt is set", () => {
+  it("renders approval pending timestamp and enabled add-on rows in setup checklist", () => {
     render(
       <CredentialsView
         state={makeState(BUILT_IN_ROLES.host_owner)}
         status={makeStatus({
           ...DEFAULT_ONLINE_SETTINGS,
+          ballotPortal: true,
+          githubArchive: true,
           keyRequestedAt: "2026-11-20T10:00:00.000Z",
         })}
         available={true}
@@ -311,35 +277,7 @@ describe("CredentialsView", () => {
     expect(
       screen.getByText("Approval pending since 2026-11-20T10:00:00.000Z"),
     ).toBeTruthy();
-  });
-
-  it("saves valid public site host name and rejects URLs with protocol or path", async () => {
-    const updates: Partial<OnlineSettings>[] = [];
-
-    render(
-      <CredentialsView
-        state={makeState(BUILT_IN_ROLES.host_owner)}
-        status={makeStatus({ ...DEFAULT_ONLINE_SETTINGS })}
-        available={true}
-        credentialsStatus={initialCredentials()}
-        run={testRunner({ update: (patch) => updates.push(patch) })}
-      />,
-    );
-
-    const cdnInput = screen.getByLabelText("Public site host name") as HTMLInputElement;
-    fireEvent.change(cdnInput, { target: { value: "https://bad.example/path" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save host name" }));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Enter a valid bare hostname/i)).toBeTruthy();
-    });
-    expect(updates).toEqual([]);
-
-    fireEvent.change(cdnInput, { target: { value: "wudc2027.pages.dev" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save host name" }));
-
-    await waitFor(() => {
-      expect(updates).toContainEqual({ cdnHost: "wudc2027.pages.dev" });
-    });
+    expect(screen.getByText("Private ballot portal")).toBeTruthy();
+    expect(screen.getByText("GitHub archive")).toBeTruthy();
   });
 });

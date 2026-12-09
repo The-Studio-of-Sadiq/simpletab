@@ -56,6 +56,7 @@ import {
   FeedbackViewContribution,
   LinksViewContribution,
   MotionsViewContribution,
+  OnlineViewContribution,
   ParticipantsViewContribution,
   ProjectorControlViewContribution,
   ReleasesViewContribution,
@@ -63,6 +64,7 @@ import {
   DevicesViewContribution,
   AssistantViewContribution,
   ResultsViewContribution,
+  SettingsViewContribution,
   SetupViewContribution,
   SIMPLETAB_VIEW_CONTAINER_ID,
   SimpleTabContainerContribution,
@@ -91,6 +93,7 @@ import { ExtensionsWidget } from "./views/extensions-widget";
 import { FeedbackWidget } from "./views/feedback-widget";
 import { LinksWidget } from "./views/links-widget";
 import { MotionsWidget } from "./views/motions-widget";
+import { OnlineWidget } from "./views/online-widget";
 import { ParticipantsWidget } from "./views/participants-widget";
 import { ProjectorControlWidget } from "./views/projector-widget";
 import { ReleasesWidget } from "./views/releases-widget";
@@ -98,6 +101,7 @@ import { ProposalsWidget } from "./views/proposals-widget";
 import { DevicesWidget } from "./views/devices-widget";
 import { AssistantWidget } from "./views/assistant-widget";
 import { ResultsWidget } from "./views/results-widget";
+import { SettingsWidget } from "./views/settings-widget";
 import { SetupWidget } from "./views/setup-widget";
 import { SimpleTabNavWidget } from "./views/simpletab-nav-widget";
 import { StandingsWidget } from "./views/standings-widget";
@@ -237,6 +241,22 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     .toDynamicValue((ctx) => ({
       id: SetupWidget.ID,
       createWidget: () => ctx.container.get(SetupWidget),
+    }))
+    .inSingletonScope();
+
+  bind(SettingsWidget).toSelf().inSingletonScope();
+  bind(WidgetFactory)
+    .toDynamicValue((ctx) => ({
+      id: SettingsWidget.ID,
+      createWidget: () => ctx.container.get(SettingsWidget),
+    }))
+    .inSingletonScope();
+
+  bind(OnlineWidget).toSelf().inSingletonScope();
+  bind(WidgetFactory)
+    .toDynamicValue((ctx) => ({
+      id: OnlineWidget.ID,
+      createWidget: () => ctx.container.get(OnlineWidget),
     }))
     .inSingletonScope();
 
@@ -394,6 +414,8 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
 
   bindViewContribution(bind, SimpleTabContainerContribution);
   bindViewContribution(bind, SetupViewContribution);
+  bindViewContribution(bind, SettingsViewContribution);
+  bindViewContribution(bind, OnlineViewContribution);
   bindViewContribution(bind, ParticipantsViewContribution);
   bindViewContribution(bind, CheckinViewContribution);
   bindViewContribution(bind, DrawViewContribution);

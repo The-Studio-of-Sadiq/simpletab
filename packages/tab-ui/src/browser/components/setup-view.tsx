@@ -4,8 +4,6 @@ import {
   slugify,
   type RulesPreset,
 } from "@simpletab/core/lib/setup/presets";
-import { SIDE_NAME_OPTIONS, SIDE_NAME_SETS } from "@simpletab/core/lib/sideNames";
-import type { SideNames } from "@simpletab/core/types";
 import type {
   HostStatus,
   ProjectedState,
@@ -20,14 +18,10 @@ import {
 import {
   createTournamentAction,
   openTournamentAction,
-  saveSettingsAction,
   validateCreateInput,
   type CreateTournamentActionResult,
   type CreateTournamentInput,
   type OpenTournamentActionResult,
-  type SaveSettingsInput,
-  type SaveSettingsResult,
-  type SettingsFieldKey,
 } from "../actions/setup-actions";
 import { t } from "../i18n";
 
@@ -79,75 +73,6 @@ export const SetupView: React.FC<SetupViewProps> = ({
   const [extensionsRefused, setExtensionsRefused] = React.useState(false);
   const [createSuccess, setCreateSuccess] = React.useState<string | null>(null);
   const [creating, setCreating] = React.useState(false);
-
-  // Core Settings state
-  const currentBreakCategory = React.useMemo(() => {
-    if (state === null) {
-      return undefined;
-    }
-    return (
-      state.breakCategories.find((cat) => cat.isGeneral) ??
-      state.breakCategories[0]
-    );
-  }, [state]);
-
-  const currentPrelimCount = React.useMemo(() => {
-    if (state === null) {
-      return 0;
-    }
-    return state.rounds.filter(
-      (round) => round.stage === "preliminary" && !round.cancelled,
-    ).length;
-  }, [state]);
-
-  const [settingsName, setSettingsName] = React.useState("");
-  const [minSpeakerScore, setMinSpeakerScore] = React.useState("");
-  const [maxSpeakerScore, setMaxSpeakerScore] = React.useState("");
-  const [stepSpeakerScore, setStepSpeakerScore] = React.useState("");
-  const [replyScoresEnabled, setReplyScoresEnabled] = React.useState(false);
-  const [minReplyScore, setMinReplyScore] = React.useState("");
-  const [maxReplyScore, setMaxReplyScore] = React.useState("");
-  const [sideNames, setSideNames] = React.useState<SideNames>("aff-neg");
-  const [settingsPrelimRounds, setSettingsPrelimRounds] = React.useState("4");
-  const [breakSize, setBreakSize] = React.useState("8");
-  const [settingsFieldErrors, setSettingsFieldErrors] = React.useState<
-    Partial<Record<SettingsFieldKey, string[]>>
-  >({});
-  const [settingsBannerError, setSettingsBannerError] = React.useState<
-    string | null
-  >(null);
-  const [settingsBannerSuccess, setSettingsBannerSuccess] = React.useState<
-    string | null
-  >(null);
-  const [savingSettings, setSavingSettings] = React.useState(false);
-
-  React.useEffect(() => {
-    if (state === null) {
-      return;
-    }
-    const prefs = state.tournament.preferences;
-    setSettingsName(state.tournament.name);
-    setMinSpeakerScore(String(prefs.minSpeakerScore));
-    setMaxSpeakerScore(String(prefs.maxSpeakerScore));
-    setStepSpeakerScore(String(prefs.stepSpeakerScore));
-    setReplyScoresEnabled(prefs.replyScoresEnabled);
-    setMinReplyScore(String(prefs.minReplyScore));
-    setMaxReplyScore(String(prefs.maxReplyScore));
-    setSideNames(prefs.sideNames ?? "aff-neg");
-    setSettingsPrelimRounds(String(currentPrelimCount));
-    setBreakSize(
-      String(
-        currentBreakCategory?.breakSize ??
-          (state.tournament.format === "bp" ? 8 : 4),
-      ),
-    );
-    setSettingsFieldErrors({});
-  }, [
-    state?.tournament.id,
-    state?.seq,
-    currentBreakCategory?.breakSize,
-    currentPrelimCount,
-  ]);
 
   const availablePresets = React.useMemo(
     () => presetsForFormat(createFormat),
@@ -262,82 +187,6 @@ export const SetupView: React.FC<SetupViewProps> = ({
     } finally {
       setCreating(false);
     }
-  };
-
-  const handleSaveSettings = async (event: React.FormEvent): Promise<void> => {
-    event.preventDefault();
-    if (state === null) {
-      return;
-    }
-
-    setSettingsFieldErrors({});
-    setSettingsBannerError(null);
-    setSettingsBannerSuccess(null);
-
-    const fieldErrors: Partial<Record<SettingsFieldKey, string[]>> = {};
-    const parseFinite = (raw: string, field: SettingsFieldKey): number | undefined => {
-      const trimmed = raw.trim();
-      const value = Number(trimmed);
-      if (trimmed.length === 0 || !Number.isFinite(value)) {
-        fieldErrors[field] = [t("setup.invalidNumber")];
-        return undefined;
-      }
-      return value;
-    };
-    const asNumber = (value: number | undefined): number => value ?? 0;
-
-    const nextMinSpeaker = parseFinite(minSpeakerScore, "minSpeakerScore");
-    const nextMaxSpeaker = parseFinite(maxSpeakerScore, "maxSpeakerScore");
-    const nextStepSpeaker = parseFinite(stepSpeakerScore, "stepSpeakerScore");
-    const nextMinReply = parseFinite(minReplyScore, "minReplyScore");
-    const nextMaxReply = parseFinite(maxReplyScore, "maxReplyScore");
-    const nextPrelim = parseFinite(settingsPrelimRounds, "prelimRounds");
-    const nextBreakSize = parseFinite(breakSize, "breakSize");
-
-    if (Object.keys(fieldErrors).length > 0) {
-      setSettingsFieldErrors(fieldErrors);
-      return;
-    }
-
-    setSavingSettings(true);
-    try {
-      const result = await run<SaveSettingsInput, SaveSettingsResult>(saveSettingsAction, {
-        name: settingsName,
-        minSpeakerScore: asNumber(nextMinSpeaker),
-        maxSpeakerScore: asNumber(nextMaxSpeaker),
-        stepSpeakerScore: asNumber(nextStepSpeaker),
-        minReplyScore: asNumber(nextMinReply),
-        maxReplyScore: asNumber(nextMaxReply),
-        replyScoresEnabled,
-        sideNames,
-        prelimRounds: asNumber(nextPrelim),
-        breakSize: asNumber(nextBreakSize),
-      });
-      if (!result.ok) {
-        setSettingsFieldErrors(result.fieldErrors);
-        setSettingsBannerError(result.errors.join(" | "));
-        return;
-      }
-      setSettingsBannerSuccess(
-        result.unchanged
-          ? t("setup.settingsUnchanged")
-          : t("setup.settingsSaved", { seq: result.seq }),
-      );
-    } finally {
-      setSavingSettings(false);
-    }
-  };
-
-  const renderFieldError = (field: SettingsFieldKey): React.ReactNode => {
-    const msgs = settingsFieldErrors[field];
-    if (!msgs || msgs.length === 0) {
-      return null;
-    }
-    return (
-      <span id={`${baseId}-err-${field}`} className="simpletab-field-error">
-        {msgs.join("; ")}
-      </span>
-    );
   };
 
   return (
@@ -606,255 +455,12 @@ export const SetupView: React.FC<SetupViewProps> = ({
       </section>
 
       {state !== null ? (
-        <section className="simpletab-section" aria-labelledby={`${baseId}-settings-h`}>
-          <h2 id={`${baseId}-settings-h`} className="simpletab-subtitle">
-            {t("setup.settingsSectionTitle")}
-          </h2>
-          <p className="simpletab-hint">
-            {t("setup.currentTournament", {
-              name: state.tournament.name,
-              slug: state.tournament.slug,
-            })}
-          </p>
-
-          {settingsBannerSuccess !== null ? (
-            <div className="simpletab-alert simpletab-alert-success" role="status">
-              {settingsBannerSuccess}
-            </div>
-          ) : null}
-
-          {settingsBannerError !== null ? (
-            <div className="simpletab-alert simpletab-alert-error" role="alert">
-              {settingsBannerError}
-            </div>
-          ) : null}
-
-          <form
-            className="simpletab-form"
-            aria-labelledby={`${baseId}-settings-h`}
-            noValidate
-            onSubmit={(e) => {
-              void handleSaveSettings(e);
-            }}
-          >
-            <div className="simpletab-field">
-              <label htmlFor={`${baseId}-set-name`}>
-                {t("setup.nameLabel")}
-              </label>
-              <input
-                id={`${baseId}-set-name`}
-                type="text"
-                aria-invalid={settingsFieldErrors.name !== undefined}
-                aria-describedby={
-                  settingsFieldErrors.name ? `${baseId}-err-name` : undefined
-                }
-                value={settingsName}
-                onChange={(e) => setSettingsName(e.target.value)}
-              />
-              {renderFieldError("name")}
-            </div>
-
-            <div className="simpletab-form-grid">
-              <div className="simpletab-field">
-                <label htmlFor={`${baseId}-min-spk`}>
-                  {t("setup.minSpeakerScore")}
-                </label>
-                <input
-                  id={`${baseId}-min-spk`}
-                  type="number"
-                  step="any"
-                  aria-invalid={settingsFieldErrors.minSpeakerScore !== undefined}
-                  aria-describedby={
-                    settingsFieldErrors.minSpeakerScore
-                      ? `${baseId}-err-minSpeakerScore`
-                      : undefined
-                  }
-                  value={minSpeakerScore}
-                  onChange={(e) => setMinSpeakerScore(e.target.value)}
-                />
-                {renderFieldError("minSpeakerScore")}
-              </div>
-
-              <div className="simpletab-field">
-                <label htmlFor={`${baseId}-max-spk`}>
-                  {t("setup.maxSpeakerScore")}
-                </label>
-                <input
-                  id={`${baseId}-max-spk`}
-                  type="number"
-                  step="any"
-                  aria-invalid={settingsFieldErrors.maxSpeakerScore !== undefined}
-                  aria-describedby={
-                    settingsFieldErrors.maxSpeakerScore
-                      ? `${baseId}-err-maxSpeakerScore`
-                      : undefined
-                  }
-                  value={maxSpeakerScore}
-                  onChange={(e) => setMaxSpeakerScore(e.target.value)}
-                />
-                {renderFieldError("maxSpeakerScore")}
-              </div>
-
-              <div className="simpletab-field">
-                <label htmlFor={`${baseId}-step-spk`}>
-                  {t("setup.stepSpeakerScore")}
-                </label>
-                <input
-                  id={`${baseId}-step-spk`}
-                  type="number"
-                  step="any"
-                  aria-invalid={settingsFieldErrors.stepSpeakerScore !== undefined}
-                  aria-describedby={
-                    settingsFieldErrors.stepSpeakerScore
-                      ? `${baseId}-err-stepSpeakerScore`
-                      : undefined
-                  }
-                  value={stepSpeakerScore}
-                  onChange={(e) => setStepSpeakerScore(e.target.value)}
-                />
-                {renderFieldError("stepSpeakerScore")}
-              </div>
-            </div>
-
-            {state.tournament.format !== "bp" ? (
-              <>
-                <div className="simpletab-checkbox-item">
-                  <input
-                    id={`${baseId}-reply-enabled`}
-                    type="checkbox"
-                    checked={replyScoresEnabled}
-                    onChange={(e) => setReplyScoresEnabled(e.target.checked)}
-                  />
-                  <label htmlFor={`${baseId}-reply-enabled`}>
-                    {t("setup.replyScoresEnabled")}
-                  </label>
-                </div>
-
-                <div className="simpletab-form-grid">
-                  <div className="simpletab-field">
-                    <label htmlFor={`${baseId}-min-rep`}>
-                      {t("setup.minReplyScore")}
-                    </label>
-                    <input
-                      id={`${baseId}-min-rep`}
-                      type="number"
-                      step="any"
-                      aria-invalid={settingsFieldErrors.minReplyScore !== undefined}
-                      aria-describedby={
-                        settingsFieldErrors.minReplyScore
-                          ? `${baseId}-err-minReplyScore`
-                          : undefined
-                      }
-                      value={minReplyScore}
-                      onChange={(e) => setMinReplyScore(e.target.value)}
-                    />
-                    {renderFieldError("minReplyScore")}
-                  </div>
-
-                  <div className="simpletab-field">
-                    <label htmlFor={`${baseId}-max-rep`}>
-                      {t("setup.maxReplyScore")}
-                    </label>
-                    <input
-                      id={`${baseId}-max-rep`}
-                      type="number"
-                      step="any"
-                      aria-invalid={settingsFieldErrors.maxReplyScore !== undefined}
-                      aria-describedby={
-                        settingsFieldErrors.maxReplyScore
-                          ? `${baseId}-err-maxReplyScore`
-                          : undefined
-                      }
-                      value={maxReplyScore}
-                      onChange={(e) => setMaxReplyScore(e.target.value)}
-                    />
-                    {renderFieldError("maxReplyScore")}
-                  </div>
-
-                  <div className="simpletab-field">
-                    <label htmlFor={`${baseId}-side-names`}>
-                      {t("setup.sideNamesLabel")}
-                    </label>
-                    <select
-                      id={`${baseId}-side-names`}
-                      aria-invalid={settingsFieldErrors.sideNames !== undefined}
-                      aria-describedby={
-                        settingsFieldErrors.sideNames
-                          ? `${baseId}-err-sideNames`
-                          : undefined
-                      }
-                      value={sideNames}
-                      onChange={(e) => setSideNames(e.target.value as SideNames)}
-                    >
-                      {SIDE_NAME_OPTIONS.map((option) => (
-                        <option key={option} value={option}>
-                          {SIDE_NAME_SETS[option].label}
-                        </option>
-                      ))}
-                    </select>
-                    {renderFieldError("sideNames")}
-                  </div>
-                </div>
-              </>
-            ) : (
-              <p className="simpletab-hint">{t("setup.sideNamesBpNote")}</p>
-            )}
-
-            <div className="simpletab-form-grid">
-              <div className="simpletab-field">
-                <label htmlFor={`${baseId}-set-prelims`}>
-                  {t("setup.prelimRoundsLabel")}
-                </label>
-                <input
-                  id={`${baseId}-set-prelims`}
-                  type="number"
-                  aria-invalid={settingsFieldErrors.prelimRounds !== undefined}
-                  aria-describedby={
-                    settingsFieldErrors.prelimRounds
-                      ? `${baseId}-err-prelimRounds`
-                      : undefined
-                  }
-                  value={settingsPrelimRounds}
-                  onChange={(e) => setSettingsPrelimRounds(e.target.value)}
-                />
-                {renderFieldError("prelimRounds")}
-              </div>
-
-              <div className="simpletab-field">
-                <label htmlFor={`${baseId}-set-break`}>
-                  {t("setup.breakSizeLabel")}
-                </label>
-                <input
-                  id={`${baseId}-set-break`}
-                  type="number"
-                  aria-invalid={settingsFieldErrors.breakSize !== undefined}
-                  aria-describedby={
-                    settingsFieldErrors.breakSize
-                      ? `${baseId}-err-breakSize`
-                      : `${baseId}-set-break-hint`
-                  }
-                  value={breakSize}
-                  onChange={(e) => setBreakSize(e.target.value)}
-                />
-                <span id={`${baseId}-set-break-hint`} className="simpletab-hint">
-                  {t("setup.breakSizeHint")}
-                </span>
-                {renderFieldError("breakSize")}
-              </div>
-            </div>
-
-            <div className="simpletab-actions">
-              <button
-                type="submit"
-                className="theia-button"
-                data-action={saveSettingsAction.id}
-                disabled={savingSettings}
-              >
-                {savingSettings ? t("setup.savingSettings") : t("setup.saveSettings")}
-              </button>
-            </div>
-          </form>
-        </section>
+        <p className="simpletab-hint" role="status">
+          {t("setup.currentTournament", {
+            name: state.tournament.name,
+            slug: state.tournament.slug,
+          })}
+        </p>
       ) : null}
     </div>
   );

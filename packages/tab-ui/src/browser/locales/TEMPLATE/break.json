@@ -86,5 +86,7 @@
   "break.advancementPending": "",
   "break.advanceButton": "",
   "break.advanceSuccess": "",
-  "break.noEliminationRounds": ""
+  "break.noEliminationRounds": "",
+  "break.editInSettingsButton": "",
+  "break.setUpBreakButton": ""
 }

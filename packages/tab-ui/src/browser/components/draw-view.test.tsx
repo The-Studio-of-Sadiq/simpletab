@@ -536,4 +536,29 @@ describe("DrawView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Generate draw" }));
     expect(confirmUnused).not.toHaveBeenCalled();
   });
+
+  it("removes draw release buttons in favour of Open Releases while keeping Lock/Unlock", () => {
+    const state = makeDrawState("bp");
+    const onNavigate = vi.fn();
+    render(
+      <DrawView
+        state={state}
+        status={EMPTY_STATUS}
+        run={runnerFor({
+          state,
+          submit: async () => ({ ok: true, seq: 11, writes: [], committedPayload: null }),
+        })}
+        onNavigate={onNavigate}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Lock draw" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Release to teams" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Release publicly" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Unrelease" })).toBeNull();
+
+    expect(screen.getByText("Draft")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open Releases" }));
+    expect(onNavigate).toHaveBeenCalledWith("releases", { roundId: "r3" });
+  });
 });

@@ -86,5 +86,7 @@
   "break.advancementPending": "Not advanced",
   "break.advanceButton": "Advance to next round",
   "break.advanceSuccess": "Advanced teams from {round}.",
-  "break.noEliminationRounds": "No elimination rounds configured."
+  "break.noEliminationRounds": "No elimination rounds configured.",
+  "break.editInSettingsButton": "Edit break categories in Settings",
+  "break.setUpBreakButton": "Set up the break"
 }

@@ -24,6 +24,7 @@ import { ExtensionsWidget } from "./views/extensions-widget";
 import { FeedbackWidget } from "./views/feedback-widget";
 import { LinksWidget } from "./views/links-widget";
 import { MotionsWidget } from "./views/motions-widget";
+import { OnlineWidget } from "./views/online-widget";
 import { ParticipantsWidget } from "./views/participants-widget";
 import { ProjectorControlWidget } from "./views/projector-widget";
 import { ReleasesWidget } from "./views/releases-widget";
@@ -31,6 +32,7 @@ import { ProposalsWidget } from "./views/proposals-widget";
 import { DevicesWidget } from "./views/devices-widget";
 import { AssistantWidget } from "./views/assistant-widget";
 import { ResultsWidget } from "./views/results-widget";
+import { SettingsWidget } from "./views/settings-widget";
 import { SetupWidget } from "./views/setup-widget";
 import {
   SIMPLETAB_OPEN_ALLOCATION_COMMAND,
@@ -60,6 +62,8 @@ export const SIMPLETAB_VIEW_CONTAINER_ID = "simpletab-view-container";
 export const SIMPLETAB_CONTAINER_TOGGLE_COMMAND_ID = "simpletab.container.toggle";
 export const SIMPLETAB_STATUS_TOGGLE_COMMAND_ID = "simpletab.status.toggle";
 export const SIMPLETAB_SETUP_TOGGLE_COMMAND_ID = "simpletab.setup.toggle";
+export const SIMPLETAB_SETTINGS_TOGGLE_COMMAND_ID = "simpletab.settings.toggle";
+export const SIMPLETAB_ONLINE_TOGGLE_COMMAND_ID = "simpletab.online.toggle";
 export const SIMPLETAB_PARTICIPANTS_TOGGLE_COMMAND_ID =
   "simpletab.participants.toggle";
 export const SIMPLETAB_CHECKIN_TOGGLE_COMMAND_ID = "simpletab.checkin.toggle";
@@ -113,6 +117,36 @@ export class SetupViewContribution extends AbstractViewContribution<SetupWidget>
         area: "main",
       },
       toggleCommandId: SIMPLETAB_SETUP_TOGGLE_COMMAND_ID,
+    });
+  }
+
+}
+
+@injectable()
+export class SettingsViewContribution extends AbstractViewContribution<SettingsWidget> {
+  constructor() {
+    super({
+      widgetId: SettingsWidget.ID,
+      widgetName: t("settings.widgetLabel"),
+      defaultWidgetOptions: {
+        area: "main",
+      },
+      toggleCommandId: SIMPLETAB_SETTINGS_TOGGLE_COMMAND_ID,
+    });
+  }
+
+}
+
+@injectable()
+export class OnlineViewContribution extends AbstractViewContribution<OnlineWidget> {
+  constructor() {
+    super({
+      widgetId: OnlineWidget.ID,
+      widgetName: t("online.widgetLabel"),
+      defaultWidgetOptions: {
+        area: "main",
+      },
+      toggleCommandId: SIMPLETAB_ONLINE_TOGGLE_COMMAND_ID,
     });
   }
 

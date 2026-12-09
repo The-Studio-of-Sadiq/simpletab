@@ -5,7 +5,6 @@ import {
 } from "@simpletab/host/lib/common/credentials-protocol";
 import {
   DEFAULT_ONLINE_SETTINGS,
-  type BallotCollectionMode,
   type HostStatus,
   type OnlineSettings,
   type ProjectedState,
@@ -19,7 +18,6 @@ import {
   serializeSecret,
   setCredentialSecretAction,
   testCredentialSecretAction,
-  updateOnlineSettingsAction,
   type CredentialActionResult,
   type SecretFormValues,
   type SmtpFormValues,
@@ -28,8 +26,7 @@ import type { ActionRunner } from "../actions/action";
 import { t } from "../i18n";
 import { stateHasPermission } from "../lib/permissions";
 
-import { openSetupPageAction } from "../actions/navigation-actions";
-import { EmptyState } from "./empty-state";
+import { openOnlinePageAction } from "../actions/navigation-actions";
 import type { PageNavigateHandler } from "../workflow/page-navigation";
 
 export { normalizeGithubRepo } from "../actions/credentials-actions";
@@ -96,34 +93,9 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
     null,
   );
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
-  const [onlineBusy, setOnlineBusy] = React.useState(false);
 
   const onlineSettings: OnlineSettings =
     status.onlineSettings ?? DEFAULT_ONLINE_SETTINGS;
-
-  const [cdnHostInput, setCdnHostInput] = React.useState<string>(
-    onlineSettings.cdnHost ?? "",
-  );
-  React.useEffect(() => {
-    setCdnHostInput(onlineSettings.cdnHost ?? "");
-  }, [onlineSettings.cdnHost]);
-
-  const [accountIdInput, setAccountIdInput] = React.useState<string>(
-    onlineSettings.cloudflareAccountId ?? "",
-  );
-  const [pagesProjectInput, setPagesProjectInput] = React.useState<string>(
-    onlineSettings.pagesProject ?? "",
-  );
-  React.useEffect(() => {
-    setAccountIdInput(onlineSettings.cloudflareAccountId ?? "");
-    setPagesProjectInput(onlineSettings.pagesProject ?? "");
-  }, [onlineSettings.cloudflareAccountId, onlineSettings.pagesProject]);
-  const [githubRepoInput, setGithubRepoInput] = React.useState<string>(
-    onlineSettings.githubRepo ?? "",
-  );
-  React.useEffect(() => {
-    setGithubRepoInput(onlineSettings.githubRepo ?? "");
-  }, [onlineSettings.githubRepo]);
 
   const entryMap = React.useMemo(() => {
     const map = new Map<CredentialName, CredentialStatusEntry>();
@@ -253,48 +225,6 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
     } finally {
       setBusyName(null);
     }
-  };
-
-  const handleOnlinePatch = async (
-    patch: Partial<OnlineSettings>,
-  ): Promise<void> => {
-    if (!status.open) {
-      return;
-    }
-    setErrorMessage(null);
-    setOnlineBusy(true);
-    try {
-      const result = await run(updateOnlineSettingsAction, { patch });
-      if (!result.ok) {
-        reportFailure(result);
-        return;
-      }
-      setFeedbackMessage(t("credentials.onlineSaved"));
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : String(error));
-    } finally {
-      setOnlineBusy(false);
-    }
-  };
-
-  const handleSaveCdnHost = async (
-    event: React.FormEvent,
-  ): Promise<void> => {
-    event.preventDefault();
-    await handleOnlinePatch({ cdnHost: cdnHostInput.trim().toLowerCase() });
-  };
-
-  const handleSavePages = async (event: React.FormEvent): Promise<void> => {
-    event.preventDefault();
-    await handleOnlinePatch({
-      cloudflareAccountId: accountIdInput.trim().toLowerCase(),
-      pagesProject: pagesProjectInput.trim().toLowerCase(),
-    });
-  };
-
-  const handleSaveGithubRepo = async (event: React.FormEvent): Promise<void> => {
-    event.preventDefault();
-    await handleOnlinePatch({ githubRepo: githubRepoInput.trim() });
   };
 
   const keyEntry = entryMap.get("tournamentKey");
@@ -571,255 +501,6 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
       </section>
 
       <section className="simpletab-section">
-        <h3 className="simpletab-subtitle">
-          {t("credentials.onlineSectionTitle")}
-        </h3>
-        <p className="simpletab-hint">{t("credentials.onlineSectionHint")}</p>
-        {!status.open ? (
-          <EmptyState
-            message={t("credentials.noTournamentOnline")}
-            actionLabel={
-              onNavigate ? t("common.createOrOpenTournament") : undefined
-            }
-            onAction={onNavigate ? () => onNavigate("setup") : undefined}
-            actionId={openSetupPageAction.id}
-          />
-        ) : null}
-
-        <div className="simpletab-form">
-          <label className="simpletab-checkbox-item">
-            <input
-              type="checkbox"
-              checked={onlineSettings.ballotPortal}
-              disabled={!status.open || onlineBusy}
-              onChange={(e) => {
-                void handleOnlinePatch({ ballotPortal: e.target.checked });
-              }}
-            />
-            <span>{t("credentials.switchBallotPortal")}</span>
-            <span className="simpletab-badge">
-              {onlineSettings.ballotPortal
-                ? t("credentials.switchOn")
-                : t("credentials.switchOff")}
-            </span>
-          </label>
-
-          <label className="simpletab-checkbox-item">
-            <input
-              type="checkbox"
-              checked={onlineSettings.livePublicSite}
-              disabled={!status.open || onlineBusy}
-              onChange={(e) => {
-                void handleOnlinePatch({ livePublicSite: e.target.checked });
-              }}
-            />
-            <span>{t("credentials.switchLiveSite")}</span>
-            <span className="simpletab-badge">
-              {onlineSettings.livePublicSite
-                ? t("credentials.switchOn")
-                : t("credentials.switchOff")}
-            </span>
-          </label>
-
-          <label className="simpletab-checkbox-item">
-            <input
-              type="checkbox"
-              checked={onlineSettings.githubArchive}
-              disabled={!status.open || onlineBusy}
-              onChange={(e) => {
-                void handleOnlinePatch({ githubArchive: e.target.checked });
-              }}
-            />
-            <span>{t("credentials.switchGithubArchive")}</span>
-            <span className="simpletab-badge">
-              {onlineSettings.githubArchive
-                ? t("credentials.switchOn")
-                : t("credentials.switchOff")}
-            </span>
-          </label>
-
-          <label className="simpletab-checkbox-item">
-            <input
-              type="checkbox"
-              checked={onlineSettings.onlineRegistration}
-              disabled={!status.open || onlineBusy}
-              onChange={(e) => {
-                void handleOnlinePatch({
-                  onlineRegistration: e.target.checked,
-                });
-              }}
-            />
-            <span>{t("credentials.switchOnlineRegistration")}</span>
-            <span className="simpletab-badge">
-              {onlineSettings.onlineRegistration
-                ? t("credentials.switchOn")
-                : t("credentials.switchOff")}
-            </span>
-          </label>
-
-          <div className="simpletab-field">
-            <label htmlFor={`${baseId}-ballot-collection`}>
-              {t("credentials.ballotCollectionLabel")}
-            </label>
-            <select
-              id={`${baseId}-ballot-collection`}
-              value={onlineSettings.ballotCollection}
-              disabled={!status.open || onlineBusy}
-              onChange={(e) => {
-                void handleOnlinePatch({
-                  ballotCollection: e.target.value as BallotCollectionMode,
-                });
-              }}
-            >
-              <option value="online">
-                {t("credentials.collectionOnline")}
-              </option>
-              <option value="online_qr">
-                {t("credentials.collectionOnlineQr")}
-              </option>
-              <option value="qr_only">
-                {t("credentials.collectionQrOnly")}
-              </option>
-            </select>
-          </div>
-
-          <label className="simpletab-checkbox-item">
-            <input
-              type="checkbox"
-              checked={onlineSettings.trustSignedBallots}
-              disabled={!status.open || onlineBusy}
-              onChange={(e) => {
-                void handleOnlinePatch({
-                  trustSignedBallots: e.target.checked,
-                });
-              }}
-            />
-            <span>{t("credentials.switchTrustSignedBallots")}</span>
-            <span className="simpletab-badge">
-              {onlineSettings.trustSignedBallots
-                ? t("credentials.switchOn")
-                : t("credentials.switchOff")}
-            </span>
-          </label>
-
-          <form
-            className="simpletab-field"
-            onSubmit={(e) => {
-              void handleSaveCdnHost(e);
-            }}
-          >
-            <label htmlFor={`${baseId}-cdn-host`}>
-              {t("credentials.cdnHostLabel")}
-            </label>
-            <div className="simpletab-actions">
-              <input
-                id={`${baseId}-cdn-host`}
-                type="text"
-                value={cdnHostInput}
-                placeholder={t("credentials.cdnHostPlaceholder")}
-                disabled={!status.open || onlineBusy}
-                onChange={(e) => {
-                  setCdnHostInput(e.target.value);
-                }}
-              />
-              <button
-                type="submit"
-                className="theia-button secondary"
-                data-action={updateOnlineSettingsAction.id}
-                disabled={!status.open || onlineBusy}
-              >
-                {t("credentials.cdnHostSave")}
-              </button>
-            </div>
-            <p className="simpletab-hint">{t("credentials.cdnHostHint")}</p>
-          </form>
-
-          <form
-            className="simpletab-field"
-            onSubmit={(e) => {
-              void handleSavePages(e);
-            }}
-          >
-            <label htmlFor={`${baseId}-pages-account`}>
-              {t("credentials.pagesAccountLabel")}
-            </label>
-            <input
-              id={`${baseId}-pages-account`}
-              type="text"
-              autoComplete="off"
-              spellCheck={false}
-              value={accountIdInput}
-              placeholder="0123456789abcdef0123456789abcdef"
-              disabled={!status.open || onlineBusy}
-              onChange={(e) => {
-                setAccountIdInput(e.target.value);
-              }}
-            />
-            <label htmlFor={`${baseId}-pages-project`}>
-              {t("credentials.pagesProjectLabel")}
-            </label>
-            <div className="simpletab-actions">
-              <input
-                id={`${baseId}-pages-project`}
-                type="text"
-                autoComplete="off"
-                spellCheck={false}
-                value={pagesProjectInput}
-                placeholder="wudc2027"
-                disabled={!status.open || onlineBusy}
-                onChange={(e) => {
-                  setPagesProjectInput(e.target.value);
-                }}
-              />
-              <button
-                type="submit"
-                className="theia-button secondary"
-                data-action={updateOnlineSettingsAction.id}
-                disabled={!status.open || onlineBusy}
-              >
-                {t("credentials.pagesSave")}
-              </button>
-            </div>
-            <p className="simpletab-hint">{t("credentials.pagesHint")}</p>
-          </form>
-
-          <form
-            className="simpletab-field"
-            onSubmit={(e) => {
-              void handleSaveGithubRepo(e);
-            }}
-          >
-            <label htmlFor={`${baseId}-github-repo`}>
-              {t("credentials.githubRepoLabel")}
-            </label>
-            <div className="simpletab-actions">
-              <input
-                id={`${baseId}-github-repo`}
-                type="text"
-                autoComplete="off"
-                spellCheck={false}
-                value={githubRepoInput}
-                placeholder="debate-society/wudc2027-archive"
-                disabled={!status.open || onlineBusy}
-                onChange={(e) => {
-                  setGithubRepoInput(e.target.value);
-                }}
-              />
-              <button
-                type="submit"
-                className="theia-button secondary"
-                data-action={updateOnlineSettingsAction.id}
-                disabled={!status.open || onlineBusy}
-              >
-                {t("credentials.githubRepoSave")}
-              </button>
-            </div>
-            <p className="simpletab-hint">{t("credentials.githubRepoHint")}</p>
-          </form>
-        </div>
-      </section>
-
-      <section className="simpletab-section">
         <h3 className="simpletab-subtitle">{t("credentials.checklistTitle")}</h3>
         <div className="simpletab-alert simpletab-alert-warning" role="note">
           {t("credentials.key48hWarning")}
@@ -944,9 +625,58 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                   </button>
                 </td>
               </tr>
+
+              {onlineSettings.ballotPortal ? (
+                <tr>
+                  <td>
+                    <strong>{t("credentials.switchBallotPortal")}</strong>
+                  </td>
+                  <td>{t("credentials.switchOn")}</td>
+                  <td />
+                </tr>
+              ) : null}
+              {onlineSettings.livePublicSite ? (
+                <tr>
+                  <td>
+                    <strong>{t("credentials.switchLiveSite")}</strong>
+                  </td>
+                  <td>{t("credentials.switchOn")}</td>
+                  <td />
+                </tr>
+              ) : null}
+              {onlineSettings.githubArchive ? (
+                <tr>
+                  <td>
+                    <strong>{t("credentials.switchGithubArchive")}</strong>
+                  </td>
+                  <td>{t("credentials.switchOn")}</td>
+                  <td />
+                </tr>
+              ) : null}
+              {onlineSettings.onlineRegistration ? (
+                <tr>
+                  <td>
+                    <strong>{t("credentials.switchOnlineRegistration")}</strong>
+                  </td>
+                  <td>{t("credentials.switchOn")}</td>
+                  <td />
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>
+
+        <p className="simpletab-hint">
+          {t("credentials.onlineFeaturesHint")}{" "}
+          <button
+            type="button"
+            className="theia-button secondary simpletab-compact-btn"
+            data-action={openOnlinePageAction.id}
+            onClick={() => onNavigate?.("online")}
+          >
+            {t("credentials.openOnlineButton")}
+          </button>
+        </p>
       </section>
     </div>
   );

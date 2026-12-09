@@ -86,5 +86,7 @@
   "break.advancementPending": "TODO: Not advanced",
   "break.advanceButton": "TODO: Advance to next round",
   "break.advanceSuccess": "TODO: Advanced teams from {round}.",
-  "break.noEliminationRounds": "TODO: No elimination rounds configured."
+  "break.noEliminationRounds": "TODO: No elimination rounds configured.",
+  "break.editInSettingsButton": "সেটিংসে ব্রেক বিভাগ সম্পাদনা করুন",
+  "break.setUpBreakButton": "ব্রেক সেট আপ করুন"
 }

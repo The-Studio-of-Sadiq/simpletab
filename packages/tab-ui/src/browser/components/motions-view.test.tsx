@@ -112,57 +112,34 @@ const EMPTY_STATUS: HostStatus = {
 };
 
 describe("MotionsView", () => {
-  it("displays deadline in tournament time zone and submits motion.set_round_status", async () => {
-    const submitted: OpRequest[] = [];
-    const submit = vi.fn(async (req: OpRequest): Promise<SubmitResult> => {
-      submitted.push(req);
-      return {
-        ok: true,
-        seq: 6,
-        writes: [],
-        committedPayload: req.payload,
-      };
-    });
+  it("displays deadline in tournament time zone, shows release status text, and links to Open Releases", () => {
+    const submit = vi.fn(async (req: OpRequest): Promise<SubmitResult> => ({
+      ok: true,
+      seq: 6,
+      writes: [],
+      committedPayload: req.payload,
+    }));
     const state = makeMotionsState();
+    const onNavigate = vi.fn();
 
     render(
       <MotionsView
         state={state}
         status={EMPTY_STATUS}
         run={runnerFor({ state, submit })}
+        onNavigate={onNavigate}
         nowIso="2026-10-01T07:30:00.000Z"
       />,
     );
 
     expect(screen.getByText("Ballots close at 14:00 (Asia/Dhaka)")).toBeTruthy();
+    expect(screen.getByText("Not released")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Release info slides" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Release motions" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Keep hidden" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Release info slides" }));
-    await waitFor(() => {
-      expect(submitted).toHaveLength(1);
-    });
-    expect(submitted[0]).toEqual({
-      type: "motion.set_round_status",
-      expectedVersions: { "round:r1": 2 },
-      payload: {
-        roundId: "r1",
-        status: "info_slides_released",
-        now: "2026-10-01T07:30:00.000Z",
-      },
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "Release motions" }));
-    await waitFor(() => {
-      expect(submitted).toHaveLength(2);
-    });
-    expect(submitted[1]).toEqual({
-      type: "motion.set_round_status",
-      expectedVersions: { "round:r1": 2 },
-      payload: {
-        roundId: "r1",
-        status: "motions_released",
-        now: "2026-10-01T07:30:00.000Z",
-      },
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Open Releases" }));
+    expect(onNavigate).toHaveBeenCalledWith("releases", { roundId: "r1" });
   });
 
   it("converts local deadline in Asia/Dhaka and Europe/London (DST) to UTC instants", async () => {

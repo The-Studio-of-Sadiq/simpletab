@@ -277,6 +277,8 @@
   "action.credentials.confirmClearTitle": "সংরক্ষিত {label} সরাবেন?",
   "action.credentials.confirmClearMessage": "গোপন তথ্যটি এই ল্যাপটপ থেকে মুছে যাবে এবং আর ফেরত পাওয়া যাবে না।",
   "action.nav.openSetup": "প্রস্তুতি পাতা খুলুন",
+  "action.nav.openSettings": "সেটিংস পাতা খুলুন",
+  "action.nav.openOnline": "অনলাইন পাতা খুলুন",
   "action.nav.openParticipants": "অংশগ্রহণকারী পাতা খুলুন",
   "action.nav.openCheckin": "চেক-ইন পাতা খুলুন",
   "action.nav.openDraw": "ড্র পাতা খুলুন",
@@ -313,5 +315,9 @@
   "action.extensions.nothingToInstall": "ইনস্টল করার মতো কোনো এক্সটেনশন নেই।",
   "action.extensions.nothingInstalled": "বেছে নেওয়ার মতো কোনো ইনস্টল করা এক্সটেনশন নেই।",
   "action.extensions.notFound": "এই এক্সটেনশনটি SimpleTab-এর তালিকায় নেই।",
-  "action.draw.nothingToRestore": "ফিরিয়ে আনার কিছু নেই: এই সেশনে কোনো ড্র বা বণ্টন তৈরি হয়নি।"
+  "action.draw.nothingToRestore": "ফিরিয়ে আনার কিছু নেই: এই সেশনে কোনো ড্র বা বণ্টন তৈরি হয়নি।",
+  "action.settings.update": "টুর্নামেন্ট সেটিংস হালনাগাদ করুন",
+  "action.settings.resaveBallots": "ব্যালট পুনরায় সংরক্ষণ করুন",
+  "action.settings.addEliminationRounds": "এলিমিনেশন রাউন্ড যোগ করুন",
+  "action.settings.applyPreset": "নিয়মের প্রিসেট প্রয়োগ করুন"
 }

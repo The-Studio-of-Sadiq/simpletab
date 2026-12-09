@@ -194,6 +194,13 @@ describe("SimpleTabNavView", () => {
     expect(screen.getByRole("heading", { name: "After the rounds" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Tools" })).toBeTruthy();
 
+    const prepareHeading = screen.getByRole("heading", { name: "Prepare" });
+    const prepareGroup = prepareHeading.closest("section")!;
+    const prepareButtons = within(prepareGroup)
+      .getAllByRole("button")
+      .map((btn) => btn.textContent);
+    expect(prepareButtons).toEqual(["Setup", "Settings", "Online", "Participants"]);
+
     expect(screen.getByRole("button", { name: "Proposals (2)" })).toBeTruthy();
 
     const activeBtn = screen.getByRole("button", { current: "page" });

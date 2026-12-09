@@ -277,6 +277,8 @@
   "action.credentials.confirmClearTitle": "Remove the saved {label}?",
   "action.credentials.confirmClearMessage": "The secret is deleted from this laptop and cannot be recovered.",
   "action.nav.openSetup": "Open the Setup page",
+  "action.nav.openSettings": "Open the Settings page",
+  "action.nav.openOnline": "Open the Online page",
   "action.nav.openParticipants": "Open the Participants page",
   "action.nav.openCheckin": "Open the Check-in page",
   "action.nav.openDraw": "Open the Draw page",
@@ -313,5 +315,9 @@
   "action.extensions.nothingToInstall": "There are no extensions available to install.",
   "action.extensions.nothingInstalled": "There are no installed extensions to choose.",
   "action.extensions.notFound": "That extension is not on SimpleTab’s list.",
-  "action.draw.nothingToRestore": "Nothing to restore: no draw or allocation was generated in this session."
+  "action.draw.nothingToRestore": "Nothing to restore: no draw or allocation was generated in this session.",
+  "action.settings.update": "Update tournament settings",
+  "action.settings.resaveBallots": "Re-save ballots",
+  "action.settings.addEliminationRounds": "Add elimination rounds",
+  "action.settings.applyPreset": "Apply a rules preset"
 }

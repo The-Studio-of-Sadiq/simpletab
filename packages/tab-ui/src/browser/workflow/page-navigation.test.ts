@@ -39,7 +39,9 @@ describe("PageNavigator", () => {
 
   it("maps every page to a registered command and back from widget IDs", () => {
     const pages = Object.keys(PAGE_COMMANDS) as SimpleTabPage[];
-    expect(pages).toHaveLength(20);
+    expect(pages).toHaveLength(22);
+    expect(pages).toContain("settings");
+    expect(pages).toContain("online");
     for (const page of pages) {
       expect(ALL_ACTION_IDS.has(PAGE_COMMANDS[page])).toBe(true);
       expect(pageFromWidgetId(PAGE_WIDGET_IDS[page])).toBe(page);

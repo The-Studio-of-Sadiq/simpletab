@@ -11,6 +11,7 @@ import bnFeedback from "../locales/bn/feedback.json";
 import bnFiles from "../locales/bn/files.json";
 import bnLinks from "../locales/bn/links.json";
 import bnMotions from "../locales/bn/motions.json";
+import bnOnline from "../locales/bn/online.json";
 import bnParticipants from "../locales/bn/participants.json";
 import bnProjector from "../locales/bn/projector.json";
 import bnReleases from "../locales/bn/releases.json";
@@ -19,6 +20,7 @@ import bnDevices from "../locales/bn/devices.json";
 import bnDeviceMode from "../locales/bn/device-mode.json";
 import bnAssistant from "../locales/bn/assistant.json";
 import bnResults from "../locales/bn/results.json";
+import bnSettings from "../locales/bn/settings.json";
 import bnSetup from "../locales/bn/setup.json";
 import bnStandings from "../locales/bn/standings.json";
 import bnStatus from "../locales/bn/status.json";
@@ -37,6 +39,7 @@ import enFeedback from "../locales/en/feedback.json";
 import enFiles from "../locales/en/files.json";
 import enLinks from "../locales/en/links.json";
 import enMotions from "../locales/en/motions.json";
+import enOnline from "../locales/en/online.json";
 import enParticipants from "../locales/en/participants.json";
 import enProjector from "../locales/en/projector.json";
 import enReleases from "../locales/en/releases.json";
@@ -45,6 +48,7 @@ import enDevices from "../locales/en/devices.json";
 import enDeviceMode from "../locales/en/device-mode.json";
 import enAssistant from "../locales/en/assistant.json";
 import enResults from "../locales/en/results.json";
+import enSettings from "../locales/en/settings.json";
 import enSetup from "../locales/en/setup.json";
 import enStandings from "../locales/en/standings.json";
 import enStatus from "../locales/en/status.json";
@@ -74,6 +78,8 @@ const DEFAULT_CATALOGS: Record<SupportedLocale, MessageCatalog> = {
     ...enCommon,
     ...enStatus,
     ...enSetup,
+    ...enSettings,
+    ...enOnline,
     ...enParticipants,
     ...enCheckin,
     ...enDraw,
@@ -102,6 +108,8 @@ const DEFAULT_CATALOGS: Record<SupportedLocale, MessageCatalog> = {
     ...bnCommon,
     ...bnStatus,
     ...bnSetup,
+    ...bnSettings,
+    ...bnOnline,
     ...bnParticipants,
     ...bnCheckin,
     ...bnDraw,

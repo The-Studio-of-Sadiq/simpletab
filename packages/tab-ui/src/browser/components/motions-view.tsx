@@ -1,5 +1,4 @@
 import {
-  MOTIONS_STATUSES,
   motionsStatusOf,
 } from "@simpletab/core/features/tournament/application/motionRelease";
 import { hasInfoSlide } from "@simpletab/core/lib/motions/infoSlideMedia";
@@ -18,11 +17,8 @@ import {
   updateMotionAction,
   type SetBallotDeadlineArgs,
 } from "../actions/motions-actions";
-import {
-  openSetupAction,
-  setRoundMotionsAction,
-  type SetRoundMotionsArgs,
-} from "../actions/releases-actions";
+import { openReleasesPageAction } from "../actions/navigation-actions";
+import { openSetupAction } from "../actions/releases-actions";
 import { t } from "../i18n";
 import {
   COMMON_TIME_ZONES,
@@ -77,17 +73,6 @@ function motionsStatusLabel(statusValue: MotionsStatus): string {
   }
 }
 
-function releaseButtonLabel(statusValue: MotionsStatus): string {
-  switch (statusValue) {
-    case "not_released":
-      return t("motions.releaseNotReleased");
-    case "info_slides_released":
-      return t("motions.releaseInfoSlides");
-    case "motions_released":
-      return t("motions.releaseMotions");
-  }
-}
-
 export const MotionsView: React.FC<MotionsViewProps> = ({
   state,
   status,
@@ -99,15 +84,6 @@ export const MotionsView: React.FC<MotionsViewProps> = ({
 }) => {
   const baseId = React.useId();
   const [uncontrolledRoundId, setUncontrolledRoundId] = React.useState("");
-
-  // Release status feedback
-  const [releaseError, setReleaseError] =
-    React.useState<InlineOpErrorData | null>(null);
-  const [releaseSuccess, setReleaseSuccess] = React.useState<string | null>(
-    null,
-  );
-  const [lastReleaseRetry, setLastReleaseRetry] =
-    React.useState<RetryEntry | null>(null);
 
   // Deadline form state
   const [deadlineDate, setDeadlineDate] = React.useState("");
@@ -193,8 +169,6 @@ export const MotionsView: React.FC<MotionsViewProps> = ({
       setDeadlineDate(localToday?.date ?? "");
       setDeadlineTime("14:00");
     }
-    setReleaseError(null);
-    setReleaseSuccess(null);
     setDeadlineError(null);
     setDeadlineSuccess(null);
     setMotionFormError(null);
@@ -247,45 +221,6 @@ export const MotionsView: React.FC<MotionsViewProps> = ({
       setUncontrolledRoundId(roundId);
     }
     onSelectRound?.(roundId);
-  };
-
-  const performRelease = async (
-    runner: ActionRunner,
-    args: SetRoundMotionsArgs,
-  ): Promise<SubmitResult> => {
-    setReleaseError(null);
-    setReleaseSuccess(null);
-    const result = await runner(setRoundMotionsAction, args);
-    if (!result.ok) {
-      setReleaseError({
-        code: result.code,
-        errors: result.errors,
-        current: result.current,
-      });
-      return result;
-    }
-    setReleaseSuccess(
-      t("motions.releaseUpdated", {
-        round: selectedRound?.name ?? "",
-        status: motionsStatusLabel(args.status),
-      }),
-    );
-    return result;
-  };
-
-  const submitReleaseStatus = async (nextStatus: MotionsStatus): Promise<void> => {
-    if (selectedRound === undefined) {
-      return;
-    }
-    const args: SetRoundMotionsArgs = {
-      roundId: selectedRound.id,
-      status: nextStatus,
-      now: nowIso ?? new Date().toISOString(),
-    };
-    setLastReleaseRetry(() => ({
-      retry: (currentRun) => performRelease(currentRun, args),
-    }));
-    await performRelease(run, args);
   };
 
   const performDeadline = async (
@@ -564,51 +499,21 @@ export const MotionsView: React.FC<MotionsViewProps> = ({
                 </div>
               </div>
 
-              <div
-                className="simpletab-actions"
-                role="group"
-                aria-label={t("motions.releaseSectionTitle")}
-              >
-                {MOTIONS_STATUSES.map((statusOption) => {
-                  const active = currentStatus === statusOption;
-                  return (
-                    <button
-                      key={statusOption}
-                      type="button"
-                      className={
-                        active ? "theia-button" : "theia-button secondary"
-                      }
-                      data-action={setRoundMotionsAction.id}
-                      aria-pressed={active}
-                      onClick={() => {
-                        void submitReleaseStatus(statusOption);
-                      }}
-                    >
-                      {releaseButtonLabel(statusOption)}
-                    </button>
-                  );
-                })}
+              <div className="simpletab-actions">
+                {selectedRound !== undefined ? (
+                  <button
+                    type="button"
+                    className="theia-button secondary"
+                    data-action={openReleasesPageAction.id}
+                    onClick={() =>
+                      onNavigate?.("releases", { roundId: selectedRound.id })
+                    }
+                  >
+                    {t("common.openReleasesButton")}
+                  </button>
+                ) : null}
               </div>
             </div>
-
-            {releaseSuccess !== null ? (
-              <div className="simpletab-alert simpletab-alert-success" role="status">
-                {releaseSuccess}
-              </div>
-            ) : null}
-            {releaseError !== null ? (
-              <InlineOpError
-                error={releaseError}
-                onRetry={
-                  lastReleaseRetry !== null
-                    ? () => {
-                        void lastReleaseRetry.retry(run);
-                      }
-                    : undefined
-                }
-                onDismiss={() => setReleaseError(null)}
-              />
-            ) : null}
           </section>
 
           <section

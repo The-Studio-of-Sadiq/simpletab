@@ -1,4 +1,5 @@
-import type { HostStatus } from "@simpletab/host/lib/common/host-protocol";
+import type { HostStatus, ProjectedState } from "@simpletab/host/lib/common/host-protocol";
+import { BUILT_IN_ROLES } from "@simpletab/core/permissions";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -89,5 +90,62 @@ describe("SetupView extensions hosting guard", () => {
     await waitFor(() =>
       expect(calls).toContainEqual({ id: restartSimpleTabAction.id, args: {} }),
     );
+  });
+
+  it("keeps only create/open on Setup and removes the settings form and primary break size", () => {
+    const state = {
+      seq: 1,
+      roleId: "host_owner",
+      permissions: BUILT_IN_ROLES.host_owner.permissions,
+      versions: {},
+      tournament: {
+        id: "t-1",
+        name: "Setup Open",
+        slug: "setup-open",
+        format: "bp",
+        active: true,
+        ownerId: "host-owner",
+        admins: { "host-owner": true },
+        preferences: {
+          teamsInDebate: 4,
+          substantiveSpeakers: 2,
+          replyScoresEnabled: false,
+          minSpeakerScore: 50,
+          maxSpeakerScore: 100,
+          stepSpeakerScore: 1,
+          minReplyScore: 25,
+          maxReplyScore: 50,
+          drawRule: "power_paired",
+          sideAllocationRule: "balanced",
+          ballotDoubleEntry: false,
+          publicDraw: true,
+          publicResults: true,
+          publicStandings: true,
+          publicMotions: true,
+          feedbackEnabled: false,
+          feedbackMinScore: 1,
+          feedbackMaxScore: 5,
+        },
+        createdAt: "2026-10-01T00:00:00.000Z",
+        updatedAt: "2026-10-01T00:00:00.000Z",
+      },
+      rounds: [],
+      teams: [],
+      adjudicators: [],
+      institutions: [],
+      venues: [],
+      debates: [],
+      motions: [],
+      ballots: [],
+      feedback: [],
+      breakCategories: [],
+    } as unknown as ProjectedState;
+    const { run } = runnerFor({ ok: true });
+    render(<SetupView state={state} status={{ open: true, locks: [] }} run={run} />);
+
+    expect(screen.getByRole("button", { name: t("setup.createButton") })).toBeTruthy();
+    expect(screen.getByRole("button", { name: t("setup.openExisting") })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: t("setup.settingsSectionTitle") })).toBeNull();
+    expect(screen.queryByLabelText(t("setup.breakSizeLabel"))).toBeNull();
   });
 });

@@ -35,6 +35,7 @@ import {
   toggleSwingRoundAction,
   updateDebateAction,
 } from "../actions/draw-actions";
+import { openReleasesPageAction } from "../actions/navigation-actions";
 import { openSetupAction } from "../actions/releases-actions";
 import { t } from "../i18n";
 import type { PageNavigateHandler } from "../workflow/page-navigation";
@@ -77,18 +78,12 @@ function stageText(stage: DrawStage): string {
   }
 }
 
-function stageActionLabel(action: DrawStageAction): string {
+function stageActionLabel(action: "lock" | "unlock"): string {
   switch (action) {
     case "lock":
       return t("draw.actionLock");
     case "unlock":
       return t("draw.actionUnlock");
-    case "release_teams":
-      return t("draw.actionReleaseTeams");
-    case "release":
-      return t("draw.actionRelease");
-    case "unrelease":
-      return t("draw.actionUnrelease");
   }
 }
 
@@ -677,7 +672,9 @@ export const DrawView: React.FC<DrawViewProps> = ({
 
   const drawStage =
     selectedRound !== undefined ? drawStageOf(selectedRound) : "none";
-  const stageActions = drawStageActions(drawStage);
+  const stageActions = drawStageActions(drawStage).filter(
+    (action): action is "lock" | "unlock" => action === "lock" || action === "unlock",
+  );
   const swingTeams = state.teams.filter((team) => team.isSwing === true);
   const issueErrors = drawIssues.filter((issue) => issue.severity === "error");
   const issueWarnings = drawIssues.filter(
@@ -754,6 +751,18 @@ export const DrawView: React.FC<DrawViewProps> = ({
                 <span className="simpletab-badge simpletab-badge-match">
                   {stageText(drawStage)}
                 </span>
+                {selectedRound !== undefined ? (
+                  <button
+                    type="button"
+                    className="theia-button secondary simpletab-compact-btn"
+                    data-action={openReleasesPageAction.id}
+                    onClick={() =>
+                      onNavigate?.("releases", { roundId: selectedRound.id })
+                    }
+                  >
+                    {t("common.openReleasesButton")}
+                  </button>
+                ) : null}
               </div>
             </div>
 
