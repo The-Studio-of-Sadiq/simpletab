@@ -31,8 +31,11 @@ import {
   savePreformedAction,
   swapRoomsAction,
 } from "../actions/allocation-actions";
+import { openDrawPageAction } from "../actions/navigation-actions";
 import { openSetupAction } from "../actions/releases-actions";
 import { t } from "../i18n";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
+import { EmptyState } from "./empty-state";
 import { InlineOpError, type InlineOpErrorData } from "./inline-op-error";
 import { LockBanner } from "./lock-banner";
 import { getDefaultRoundId, RoundPicker } from "./round-picker";
@@ -50,6 +53,7 @@ export interface AllocationViewProps {
   run: ActionRunner;
   onGetChangelog?: () => Promise<PublicChainItem[]>;
   lastAutoSeq?: number;
+  onNavigate?: PageNavigateHandler;
 }
 
 interface RoomErrorEntry {
@@ -97,6 +101,7 @@ export const AllocationView: React.FC<AllocationViewProps> = ({
   run,
   onGetChangelog,
   lastAutoSeq,
+  onNavigate,
 }) => {
   const baseId = React.useId();
   const [activeTab, setActiveTab] = React.useState<AllocationTabId>("panels");
@@ -281,19 +286,12 @@ export const AllocationView: React.FC<AllocationViewProps> = ({
         <div className="simpletab-header">
           <h1 className="simpletab-title">{t("allocation.title")}</h1>
         </div>
-        <div className="simpletab-alert">
-          <p>{t("common.noTournamentPrompt")}</p>
-          <button
-            type="button"
-            className="theia-button"
-            data-action={openSetupAction.id}
-            onClick={() => {
-              void run(openSetupAction, {});
-            }}
-          >
-            {t("common.openSetupButton")}
-          </button>
-        </div>
+        <EmptyState
+          message={t("common.noTournamentPrompt")}
+          actionLabel={onNavigate ? t("common.createOrOpenTournament") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupAction.id}
+        />
       </div>
     );
   }
@@ -771,9 +769,12 @@ export const AllocationView: React.FC<AllocationViewProps> = ({
       />
 
       {selectedRound === undefined ? (
-        <div className="simpletab-alert" role="status">
-          {t("allocation.noRounds")}
-        </div>
+        <EmptyState
+          message={t("allocation.noRounds")}
+          actionLabel={onNavigate ? t("common.openSetupButton") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupAction.id}
+        />
       ) : (
         <>
           <div
@@ -942,9 +943,16 @@ export const AllocationView: React.FC<AllocationViewProps> = ({
               ) : null}
 
               {roundDebates.length === 0 ? (
-                <p className="simpletab-empty">
-                  {t("allocation.emptyDebates", { round: selectedRound.name })}
-                </p>
+                <EmptyState
+                  message={t("allocation.emptyDebates", { round: selectedRound.name })}
+                  actionLabel={onNavigate ? t("common.goToDrawButton") : undefined}
+                  onAction={
+                    onNavigate
+                      ? () => onNavigate("draw", { roundId: selectedRound.id })
+                      : undefined
+                  }
+                  actionId={openDrawPageAction.id}
+                />
               ) : (
                 <div className="simpletab-panel-list">
                   {roundDebates.map((debate) => {

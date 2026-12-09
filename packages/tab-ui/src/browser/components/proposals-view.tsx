@@ -6,17 +6,21 @@ import type {
 import * as React from "@theia/core/shared/react";
 import { t } from "../i18n";
 import type { ActionRunner } from "../actions/action";
+import { openSetupPageAction } from "../actions/navigation-actions";
 import {
   acceptProposalAction,
   canDecideProposals,
   rejectProposalAction,
 } from "../actions/proposals-actions";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
+import { EmptyState } from "./empty-state";
 import { InlineOpError, type InlineOpErrorData } from "./inline-op-error";
 
 export interface ProposalsViewProps {
   state: ProjectedState | null;
   /** Runs SimpleTab actions; the page's buttons are the same commands as in the palette (M8). */
   run: ActionRunner;
+  onNavigate?: PageNavigateHandler;
 }
 
 function instantOf(iso: string | undefined): number {
@@ -62,6 +66,7 @@ function failureOf(result: SubmitResult): InlineOpErrorData | null {
 export const ProposalsView: React.FC<ProposalsViewProps> = ({
   state,
   run,
+  onNavigate,
 }) => {
   const baseId = React.useId();
   const [reasons, setReasons] = React.useState<Record<string, string>>({});
@@ -74,7 +79,17 @@ export const ProposalsView: React.FC<ProposalsViewProps> = ({
   >({});
 
   if (state === null) {
-    return <p className="simpletab-hint">{t("proposals.noTournament")}</p>;
+    return (
+      <div className="simpletab-page">
+        <h2 className="simpletab-title">{t("proposals.title")}</h2>
+        <EmptyState
+          message={t("proposals.noTournament")}
+          actionLabel={onNavigate ? t("common.createOrOpenTournament") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupPageAction.id}
+        />
+      </div>
+    );
   }
 
   const canDecide = canDecideProposals(state);

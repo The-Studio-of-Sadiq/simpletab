@@ -119,5 +119,15 @@
   "results.validationRankBp": "",
   "results.validationRankCount": "",
   "results.validationLowPoint": "",
-  "results.validationTie": ""
+  "results.validationTie": "",
+  "results.completeSectionTitle": "",
+  "results.completeRoundButton": "",
+  "results.waitingForLabel": "",
+  "results.roundComplete": "",
+  "results.roundCompleteWithNext": "",
+  "results.goToNextDrawButton": "",
+  "results.reopenRoundButton": "",
+  "results.reopenOverrideReasonLabel": "",
+  "results.reopenOverrideReasonPlaceholder": "",
+  "results.roundCancelledNote": ""
 }

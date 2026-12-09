@@ -5,6 +5,7 @@ import {
   resolveCheckState,
   roundMotions,
 } from "@simpletab/core/features/tournament/application/ballotEntry";
+import type { RuleOverride } from "@simpletab/core/features/tournament/application/stateGuards";
 import {
   cleanScore,
   winnerDeclarationFor,
@@ -765,6 +766,91 @@ export const recordBallotIntakeAction = defineAction<RecordIntakeArgs, SubmitRes
   },
 });
 
+export interface SetRoundCompletionArgs {
+  roundId: string;
+  completed: boolean;
+  override?: RuleOverride;
+}
+
+export const setRoundCompletionAction = defineAction<
+  SetRoundCompletionArgs,
+  SubmitResult
+>({
+  id: "simpletab.results.set-round-completion",
+  labelKey: "action.results.setRoundCompletion",
+  page: RESULTS_PAGE,
+  isEnabled(snapshot) {
+    return (
+      snapshot.state !== null &&
+      snapshot.status.open &&
+      stateHasPermission(snapshot.state, "rounds.manage") &&
+      activeRounds(snapshot.state).some((round) => round.cancelled !== true)
+    );
+  },
+  async prompt(ctx) {
+    const state = ctx.store.getState();
+    if (state === null) {
+      return undefined;
+    }
+    const choices = activeRounds(state).filter(
+      (round) => round.cancelled !== true,
+    );
+    const roundId = await ctx.prompts.pick(
+      choices.map((round) => ({
+        label: round.name,
+        description: String(round.seq),
+        value: round.id,
+      })),
+      t("action.results.pickRound"),
+    );
+    if (roundId === undefined) {
+      return undefined;
+    }
+    const round = roundOf(state, roundId);
+    const completed = await ctx.prompts.pick(
+      [
+        { label: t("action.results.completeOption"), value: true },
+        { label: t("action.results.reopenOption"), value: false },
+      ],
+      t("action.results.pickCompletionState"),
+    );
+    if (completed === undefined) {
+      return undefined;
+    }
+    let override: RuleOverride | undefined;
+    if (!completed && round.completed) {
+      const reason = await ctx.prompts.input(
+        t("action.results.reopenOverridePrompt"),
+        { optional: true },
+      );
+      if (reason === undefined) {
+        return undefined;
+      }
+      if (reason.trim().length > 0) {
+        override = { reason: reason.trim() };
+      }
+    }
+    return {
+      roundId,
+      completed,
+      ...(override !== undefined ? { override } : {}),
+    };
+  },
+  run(ctx, { roundId, completed, override }) {
+    const state = stateOf(ctx);
+    const key = recordKey("round", roundId);
+    return ctx.store.submit({
+      type: "round.set_completion",
+      expectedVersions: { [key]: versionOf(state, key) },
+      payload: {
+        roundId,
+        completed,
+        ...(override !== undefined ? { override } : {}),
+      },
+    });
+  },
+});
+
 /** The round status buttons run `cancelLockAction` / `openSetupAction` from Releases; no duplicates. */
 export const RESULTS_ACTIONS = [
   enterBallotAction,
@@ -773,6 +859,7 @@ export const RESULTS_ACTIONS = [
   acceptLateBallotAction,
   importQrBallotAction,
   recordBallotIntakeAction,
+  setRoundCompletionAction,
 ] as const;
 
 /** Used by the page to apply the same double-entry check state as the ballot action. */

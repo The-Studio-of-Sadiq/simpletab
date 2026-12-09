@@ -14,6 +14,7 @@ import {
   recordBallotIntakeAction,
   RESULTS_ACTIONS,
   RESULTS_PAGE,
+  setRoundCompletionAction,
 } from "./results-actions";
 import { fakeStore, scriptedPrompts, testContext } from "./test-context";
 
@@ -160,6 +161,7 @@ describe("results actions", () => {
       "simpletab.results.accept-late",
       "simpletab.results.import-qr",
       "simpletab.results.record-intake",
+      "simpletab.results.set-round-completion",
     ]);
     for (const action of RESULTS_ACTIONS) {
       expect(action.page).toBe(RESULTS_PAGE);
@@ -167,13 +169,16 @@ describe("results actions", () => {
       const enabledState =
         action === acceptLateBallotAction
           ? resultsState({ lateSubmissions: [lateSubmission()] })
-          : resultsState();
+          : action === setRoundCompletionAction
+            ? resultsState({ permissions: ["rounds.manage"] })
+            : resultsState();
       expect(can(action, enabledState)).toBe(true);
       expect(can(action, null)).toBe(false);
     }
     expect(can(enterBallotAction, resultsState({ rounds: [] }))).toBe(false);
     expect(can(acceptLateBallotAction, resultsState())).toBe(false);
     expect(can(recordBallotIntakeAction, resultsState({ permissions: [] }))).toBe(false);
+    expect(can(setRoundCompletionAction, resultsState({ permissions: [] }))).toBe(false);
   });
 
   it("asks round, debate, motion, confirmation, ranks and scores, then enters a ballot", async () => {
@@ -332,5 +337,25 @@ describe("results actions", () => {
       await importQrBallotAction.prompt(testContext(store, scriptedPrompts([undefined]))),
     ).toBeUndefined();
     expect(submitted).toEqual([]);
+  });
+
+  it("prompts and submits round.set_completion via setRoundCompletionAction", async () => {
+    const state = resultsState({
+      permissions: ["rounds.manage"],
+      versions: { "round:r1": 2 },
+    });
+    const { store, submitted } = fakeStore(state, SUBMIT);
+    const args = await setRoundCompletionAction.prompt(
+      testContext(store, scriptedPrompts(["r1", true])),
+    );
+    expect(args).toEqual({ roundId: "r1", completed: true });
+    if (args !== undefined) {
+      await setRoundCompletionAction.run(testContext(store, scriptedPrompts([])), args);
+    }
+    expect(submitted[0]).toEqual({
+      type: "round.set_completion",
+      expectedVersions: { "round:r1": 2 },
+      payload: { roundId: "r1", completed: true },
+    });
   });
 });

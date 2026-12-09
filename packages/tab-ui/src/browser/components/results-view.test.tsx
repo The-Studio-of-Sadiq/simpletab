@@ -714,4 +714,183 @@ describe("ResultsView", () => {
       expect(screen.getByText("Imported signed QR ballot.")).toBeTruthy();
     });
   });
+
+  it("handles Complete round blockers, completion, next-round navigation, reopen override, and permissions", async () => {
+    const onNavigate = vi.fn();
+    const submitted: OpRequest[] = [];
+    const onSubmitOp = vi.fn(async (req: OpRequest): Promise<SubmitResult> => {
+      submitted.push(req);
+      if (
+        req.type === "round.set_completion" &&
+        (req.payload as { completed: boolean; override?: { reason: string } }).completed === false &&
+        (req.payload as { override?: { reason: string } }).override === undefined
+      ) {
+        return {
+          ok: false,
+          code: "INVALID",
+          errors: ["Override reason is required to reopen because Round 2 has a draw."],
+        };
+      }
+      return {
+        ok: true,
+        seq: 20,
+        writes: ["round:r1"],
+        committedPayload: req.payload,
+      };
+    });
+
+    const r2 = {
+      id: "r2",
+      tournamentId: "t-1",
+      seq: 2,
+      name: "Round 2",
+      abbreviation: "R2",
+      stage: "preliminary" as const,
+      drawType: "power_paired" as const,
+      drawStatus: "none" as const,
+      feedbackWeight: 1,
+      silent: false,
+      motionsReleased: false,
+      resultsReleased: false,
+      completed: false,
+      createdAt: "2026-10-01T01:00:00.000Z",
+    };
+
+    // 1. Blocked when debate ballot is missing
+    const blockedState = makeResultsState("bp");
+    blockedState.rounds.push(r2);
+    const { rerender } = render(
+      <ResultsView
+        state={blockedState}
+        status={EMPTY_STATUS}
+        run={runForState(blockedState, onSubmitOp)}
+        onNavigate={onNavigate}
+      />,
+    );
+
+    const blockedBtn = screen.getByRole("button", { name: "Complete Round 1" }) as HTMLButtonElement;
+    expect(blockedBtn.disabled).toBe(true);
+    expect(screen.getByText("Waiting for:")).toBeTruthy();
+    expect(screen.getByText("Hall A has no confirmed ballot.")).toBeTruthy();
+
+    // 2. Hidden without rounds.manage permission
+    const clerkState = makeResultsState("bp", {
+      roleId: "ballot_clerk",
+      permissions: ["results.enter"],
+    });
+    rerender(
+      <ResultsView
+        state={clerkState}
+        status={EMPTY_STATUS}
+        run={runForState(clerkState, onSubmitOp)}
+        onNavigate={onNavigate}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Complete Round 1" })).toBeNull();
+
+    // 3. Enabled once all ballots confirmed -> submits round.set_completion and shows next round draw link
+    const confirmedBallot = makeBpBallot({ confirmed: true });
+    const readyState = makeResultsState("bp", {
+      debates: [
+        {
+          ...blockedState.debates[0],
+          resultStatus: "confirmed",
+        },
+      ],
+      ballots: [confirmedBallot],
+    });
+    readyState.rounds.push(r2);
+    rerender(
+      <ResultsView
+        state={readyState}
+        status={EMPTY_STATUS}
+        run={runForState(readyState, onSubmitOp)}
+        onNavigate={onNavigate}
+      />,
+    );
+
+    const completeBtn = screen.getByRole("button", { name: "Complete Round 1" }) as HTMLButtonElement;
+    expect(completeBtn.disabled).toBe(false);
+    fireEvent.click(completeBtn);
+
+    await waitFor(() => {
+      expect(submitted[0]).toEqual({
+        type: "round.set_completion",
+        expectedVersions: { "round:r1": 2 },
+        payload: { roundId: "r1", completed: true },
+      });
+      expect(screen.getByText("Round 1 is complete. Next: Round 2")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Go to Round 2 draw" }));
+    expect(onNavigate).toHaveBeenCalledWith("draw", { roundId: "r2" });
+
+    // 4. Completed round -> Reopen with host refusal -> supply override reason
+    const completedState = makeResultsState("bp", {
+      debates: readyState.debates,
+      ballots: [confirmedBallot],
+    });
+    completedState.rounds = [
+      { ...completedState.rounds[0], completed: true },
+      r2,
+    ];
+    rerender(
+      <ResultsView
+        state={completedState}
+        status={EMPTY_STATUS}
+        selectedRoundId="r1"
+        run={runForState(completedState, onSubmitOp)}
+        onNavigate={onNavigate}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Reopen round" }));
+    await waitFor(() => {
+      expect(screen.getByText(/Override reason is required to reopen/)).toBeTruthy();
+    });
+
+    const reasonInput = screen.getByLabelText(/Rule override reason/);
+    fireEvent.change(reasonInput, { target: { value: "Correcting speaker score" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reopen round" }));
+
+    await waitFor(() => {
+      expect(submitted[submitted.length - 1]).toEqual({
+        type: "round.set_completion",
+        expectedVersions: { "round:r1": 2 },
+        payload: {
+          roundId: "r1",
+          completed: false,
+          override: { reason: "Correcting speaker score" },
+        },
+      });
+    });
+  });
+
+  it("wires EmptyState actions on ResultsView only when onNavigate is provided", () => {
+    const stateNoDebates = makeResultsState("bp", { debates: [] });
+    const onNavigate = vi.fn();
+
+    const { rerender } = render(
+      <ResultsView
+        state={stateNoDebates}
+        status={EMPTY_STATUS}
+        run={runForState(stateNoDebates, vi.fn())}
+      />,
+    );
+    expect(
+      screen.getByText("No debates have been drawn for this round yet."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Go to Draw" })).toBeNull();
+
+    rerender(
+      <ResultsView
+        state={stateNoDebates}
+        status={EMPTY_STATUS}
+        run={runForState(stateNoDebates, vi.fn())}
+        onNavigate={onNavigate}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Go to Draw" }));
+    expect(onNavigate).toHaveBeenCalledWith("draw", { roundId: "r1" });
+  });
 });

@@ -472,4 +472,68 @@ describe("DrawView", () => {
       expect(submitted.some((op) => op.type === "swing.create")).toBe(true);
     });
   });
+
+  it("asks confirmGenerate before generating when fewer teams are checked in than registered", async () => {
+    const submitted: OpRequest[] = [];
+    const submit = vi.fn(async (req: OpRequest): Promise<SubmitResult> => {
+      submitted.push(req);
+      return {
+        ok: true,
+        seq: 16,
+        writes: [],
+        committedPayload: req.payload,
+      };
+    });
+
+    const partialState = makeDrawState("bp");
+    partialState.teams = partialState.teams.map((team, idx) =>
+      idx === 3 ? { ...team, checkedIn: false } : team,
+    );
+
+    const confirmFalse = vi.fn(() => false);
+    const { rerender } = render(
+      <DrawView
+        state={partialState}
+        status={EMPTY_STATUS}
+        run={runnerFor({ state: partialState, submit })}
+        confirmGenerate={confirmFalse}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Generate draw" }));
+    expect(confirmFalse).toHaveBeenCalledWith(
+      "1 team is not checked in for Round 3. Draw anyway?",
+    );
+    expect(submitted).toHaveLength(0);
+
+    const confirmTrue = vi.fn(() => true);
+    rerender(
+      <DrawView
+        state={partialState}
+        status={EMPTY_STATUS}
+        run={runnerFor({ state: partialState, submit })}
+        confirmGenerate={confirmTrue}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Generate draw" }));
+    expect(confirmTrue).toHaveBeenCalledWith(
+      "1 team is not checked in for Round 3. Draw anyway?",
+    );
+    await waitFor(() => {
+      expect(submitted.some((op) => op.type === "draw.generate")).toBe(true);
+    });
+
+    const fullState = makeDrawState("bp");
+    const confirmUnused = vi.fn(() => true);
+    rerender(
+      <DrawView
+        state={fullState}
+        status={EMPTY_STATUS}
+        run={runnerFor({ state: fullState, submit })}
+        confirmGenerate={confirmUnused}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Generate draw" }));
+    expect(confirmUnused).not.toHaveBeenCalled();
+  });
 });

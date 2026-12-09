@@ -44,6 +44,8 @@ import {
 import { openSetupAction } from "../actions/releases-actions";
 import { t } from "../i18n";
 import { stateHasPermission } from "../lib/permissions";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
+import { EmptyState } from "./empty-state";
 import { InlineOpError, type InlineOpErrorData } from "./inline-op-error";
 import { LockBanner } from "./lock-banner";
 
@@ -53,6 +55,7 @@ export interface BreakViewProps {
   /** Break actions are the only way this page changes tournament data. */
   run: ActionRunner;
   nowIso?: string;
+  onNavigate?: PageNavigateHandler;
 }
 
 interface ErrorEntry {
@@ -138,6 +141,7 @@ export const BreakView: React.FC<BreakViewProps> = ({
   status,
   run,
   nowIso,
+  onNavigate,
 }) => {
   const baseId = React.useId();
   const [editingCategoryId, setEditingCategoryId] = React.useState<string | null>(null);
@@ -181,19 +185,12 @@ export const BreakView: React.FC<BreakViewProps> = ({
         <div className="simpletab-header">
           <h1 className="simpletab-title">{t("break.title")}</h1>
         </div>
-        <div className="simpletab-alert">
-          <p>{t("common.noTournamentPrompt")}</p>
-          <button
-            type="button"
-            className="theia-button"
-            data-action={openSetupAction.id}
-            onClick={() => {
-              void run(openSetupAction, {});
-            }}
-          >
-            {t("common.openSetupButton")}
-          </button>
-        </div>
+        <EmptyState
+          message={t("common.noTournamentPrompt")}
+          actionLabel={onNavigate ? t("common.createOrOpenTournament") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupAction.id}
+        />
       </div>
     );
   }
@@ -438,7 +435,12 @@ export const BreakView: React.FC<BreakViewProps> = ({
         </h2>
 
         {state.breakCategories.length === 0 ? (
-          <p className="simpletab-empty">{t("break.noCategories")}</p>
+          <EmptyState
+            message={t("break.noCategories")}
+            actionLabel={onNavigate ? t("common.openSetupButton") : undefined}
+            onAction={onNavigate ? () => onNavigate("setup") : undefined}
+            actionId={openSetupAction.id}
+          />
         ) : (
           <div className="simpletab-table-wrap">
             <table className="simpletab-table">

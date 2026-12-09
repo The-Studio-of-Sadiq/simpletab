@@ -65,5 +65,6 @@
   "draw.swingDisabledInRound": "Not in {round}",
   "draw.swingIncludeButton": "Include in round",
   "draw.swingExcludeButton": "Exclude from round",
-  "draw.currentRoomSummary": "{room}: {teams}"
+  "draw.currentRoomSummary": "{room}: {teams}",
+  "draw.confirmUncheckedTeams": "{count, plural, one {# team is not checked in for {round}. Draw anyway?} other {# teams are not checked in for {round}. Draw anyway?}}"
 }

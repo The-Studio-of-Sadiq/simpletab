@@ -119,5 +119,15 @@
   "results.validationRankBp": "TODO: Give each team a different rank from 1st to 4th.",
   "results.validationRankCount": "TODO: Give each team a different rank from 1 to {count}.",
   "results.validationLowPoint": "TODO: {higher} is ranked above {lower} with a lower total ({higherTotal} vs {lowerTotal}). Low-point wins are not allowed.",
-  "results.validationTie": "TODO: {higher} and {lower} have the same total ({total}); team totals cannot tie."
+  "results.validationTie": "TODO: {higher} and {lower} have the same total ({total}); team totals cannot tie.",
+  "results.completeSectionTitle": "রাউন্ড সমাপ্ত করুন",
+  "results.completeRoundButton": "{round} সমাপ্ত করুন",
+  "results.waitingForLabel": "অপেক্ষমাণ:",
+  "results.roundComplete": "{round} সমাপ্ত হয়েছে",
+  "results.roundCompleteWithNext": "{round} সমাপ্ত হয়েছে। পরবর্তী: {nextRound}",
+  "results.goToNextDrawButton": "{nextRound}-এর ড্র-তে যান",
+  "results.reopenRoundButton": "রাউন্ড পুনরায় খুলুন",
+  "results.reopenOverrideReasonLabel": "নিয়ম ওভাররাইডের কারণ (পরবর্তী রাউন্ডের ড্র তৈরি হয়ে থাকলে প্রয়োজন)",
+  "results.reopenOverrideReasonPlaceholder": "এই রাউন্ড পুনরায় খোলার কারণ",
+  "results.roundCancelledNote": "এই রাউন্ডটি বাতিল করা হয়েছে।"
 }

@@ -1,7 +1,7 @@
 import { CommandService, DisposableCollection } from "@theia/core/lib/common";
 import { Message } from "@theia/core/lib/browser";
 import { ReactWidget } from "@theia/core/lib/browser/widgets/react-widget";
-import { inject, injectable, postConstruct } from "@theia/core/shared/inversify";
+import { inject, injectable, optional, postConstruct } from "@theia/core/shared/inversify";
 import * as React from "@theia/core/shared/react";
 import type { ActionRunner } from "../actions/action";
 import { commandActionRunner } from "../actions/action-runner";
@@ -9,6 +9,7 @@ import { PresenceChips } from "../components/presence-chips";
 import { ResultsView } from "../components/results-view";
 import { onLocaleChange, t } from "../i18n";
 import { TournamentStore } from "../store/tournament-store";
+import { PageNavigator } from "../workflow/page-navigation";
 
 @injectable()
 export class ResultsWidget extends ReactWidget {
@@ -17,6 +18,10 @@ export class ResultsWidget extends ReactWidget {
   private readonly disposables = new DisposableCollection();
 
   private readonly run: ActionRunner;
+
+  @inject(PageNavigator)
+  @optional()
+  private readonly navigator?: PageNavigator;
 
   constructor(
     @inject(TournamentStore) private readonly store: TournamentStore,
@@ -67,6 +72,13 @@ export class ResultsWidget extends ReactWidget {
         status={snapshot.status}
         selectedRoundId={this.store.getSelectedRoundId() ?? undefined}
         onSelectRound={(roundId) => this.store.setSelectedRoundId(roundId)}
+        onNavigate={
+          this.navigator
+            ? (page, opts) => {
+                void this.navigator!.openPage(page, opts);
+              }
+            : undefined
+        }
         run={this.run}
       />
       </>

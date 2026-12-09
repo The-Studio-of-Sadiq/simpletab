@@ -23,6 +23,7 @@ import { ProjectorControlView } from "../components/projector-control-view";
 import { onLocaleChange, t } from "../i18n";
 import { ProjectorServiceClientDispatcher } from "../store/projector-service-client";
 import { TournamentStore } from "../store/tournament-store";
+import { PageNavigator } from "../workflow/page-navigation";
 
 @injectable()
 export class ProjectorControlWidget extends ReactWidget {
@@ -44,6 +45,9 @@ export class ProjectorControlWidget extends ReactWidget {
     @inject(ProjectorServiceClientDispatcher)
     @optional()
     private readonly projectorClient?: ProjectorServiceClientDispatcher,
+    @inject(PageNavigator)
+    @optional()
+    private readonly navigator?: PageNavigator,
   ) {
     super();
     const commandRunner = commandActionRunner(commands);
@@ -112,12 +116,20 @@ export class ProjectorControlWidget extends ReactWidget {
 
   protected override render(): React.ReactNode {
     const snapshot = this.store.getSnapshot();
+    const navigator = this.navigator;
     return (
       <ProjectorControlView
         state={snapshot.state}
         available={this.projectorService !== undefined}
         control={this.control}
         run={this.run}
+        onNavigate={
+          navigator
+            ? (page, opts) => {
+                void navigator.openPage(page, opts);
+              }
+            : undefined
+        }
       />
     );
   }

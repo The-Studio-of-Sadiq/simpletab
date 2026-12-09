@@ -19,12 +19,15 @@ import {
   resolveParticipantLinks,
   type ResolvedParticipantLink,
 } from "../lib/links-generator";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
+import { EmptyState } from "./empty-state";
 import { InlineOpError, type InlineOpErrorData } from "./inline-op-error";
 
 export interface LinksViewProps {
   state: ProjectedState | null;
   status: HostStatus;
   run: ActionRunner;
+  onNavigate?: PageNavigateHandler;
 }
 
 function roleLabel(role: LinkRole): string {
@@ -42,6 +45,7 @@ export const LinksView: React.FC<LinksViewProps> = ({
   state,
   status,
   run,
+  onNavigate,
 }) => {
   const [busy, setBusy] = React.useState(false);
   const [showQrSlips, setShowQrSlips] = React.useState(false);
@@ -59,19 +63,12 @@ export const LinksView: React.FC<LinksViewProps> = ({
         <div className="simpletab-header">
           <h2 className="simpletab-title">{t("links.title")}</h2>
         </div>
-        <div className="simpletab-alert">
-          <p>{t("common.noTournamentPrompt")}</p>
-          <button
-            type="button"
-            className="theia-button"
-            data-action={openSetupAction.id}
-            onClick={() => {
-              void run(openSetupAction, {});
-            }}
-          >
-            {t("common.openSetupButton")}
-          </button>
-        </div>
+        <EmptyState
+          message={t("common.noTournamentPrompt")}
+          actionLabel={onNavigate ? t("common.createOrOpenTournament") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupAction.id}
+        />
       </div>
     );
   }

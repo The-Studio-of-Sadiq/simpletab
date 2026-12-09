@@ -11,7 +11,10 @@ import {
   setDevicesEnabledAction,
   setSuccessionOrderAction,
 } from "../actions/devices-actions";
+import { openSetupPageAction } from "../actions/navigation-actions";
 import { t } from "../i18n";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
+import { EmptyState } from "./empty-state";
 
 export interface DevicesViewProps {
   open: boolean;
@@ -22,6 +25,7 @@ export interface DevicesViewProps {
   /** Asks the user to confirm removing a device; tests pass a stub. */
   confirmRemove?: (name: string) => boolean;
   pollMs?: number;
+  onNavigate?: PageNavigateHandler;
 }
 
 function formatTime(iso: string): string {
@@ -45,6 +49,7 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
   run,
   confirmRemove = (name) => window.confirm(t("devices.removeConfirm", { name })),
   pollMs = 2000,
+  onNavigate,
 }) => {
   const [status, setStatus] = React.useState<DevicesStatus | null>(null);
   const [roleId, setRoleId] = React.useState<string>("tab_director");
@@ -82,7 +87,17 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
   };
 
   if (!open) {
-    return <p className="simpletab-hint">{t("devices.noTournament")}</p>;
+    return (
+      <div className="simpletab-page">
+        <h2 className="simpletab-title">{t("devices.title")}</h2>
+        <EmptyState
+          message={t("devices.noTournament")}
+          actionLabel={onNavigate ? t("common.createOrOpenTournament") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupPageAction.id}
+        />
+      </div>
+    );
   }
   if (!canManage) {
     return <p className="simpletab-hint">{t("devices.noPermission")}</p>;

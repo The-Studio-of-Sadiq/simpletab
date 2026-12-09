@@ -1,7 +1,7 @@
 # SimpleTab
 
 *   **Author:** Golam Kuadir Khan Prince
-*   **Status:** Approved (revision 3, approved by the author on 2026-11-21; amendment 1 on 2026-11-23 adds the permanent GitHub archive, section 10.1; amendment 2 on 2026-11-23 adds per-round ballot deadlines, section 8.1; amendment 3 on 2026-11-23 makes every online feature optional and non-blocking, section 1.1; amendment 4 on 2026-11-23 adds the 1000-team benchmark level, QR-only ballots and bubble-sheet ballots, sections 8.2 and 8.3; amendment 5 on 2026-11-24 splits the R2 archive into small parts to fit the free plan's 10 ms CPU limit, adds the inbox `scanned` position, and raises the default request share, sections 7, 7.1 and 13; amendment 6 on 2026-11-25 replaces the bundled Wrangler with Cloudflare's Pages upload API, section 10; amendment 7 on 2026-11-25 fixes the collaboration wire protocol and how staff devices run, section 4.1)
+*   **Status:** Approved (revision 3, approved by the author on 2026-11-21; amendment 1 on 2026-11-23 adds the permanent GitHub archive, section 10.1; amendment 2 on 2026-11-23 adds per-round ballot deadlines, section 8.1; amendment 3 on 2026-11-23 makes every online feature optional and non-blocking, section 1.1; amendment 4 on 2026-11-23 adds the 1000-team benchmark level, QR-only ballots and bubble-sheet ballots, sections 8.2 and 8.3; amendment 5 on 2026-11-24 splits the R2 archive into small parts to fit the free plan's 10 ms CPU limit, adds the inbox `scanned` position, and raises the default request share, sections 7, 7.1 and 13; amendment 6 on 2026-11-25 replaces the bundled Wrangler with Cloudflare's Pages upload API, section 10; amendment 7 on 2026-11-25 fixes the collaboration wire protocol and how staff devices run, section 4.1; amendment 8 on 2026-12-09 turns the screens into a guided workflow, section 11.1)
 *   **Date:** 2026-11-23
 *   **Predecessors:** [concepts_brief.md](concepts_brief.md), [review_report.md](review_report.md) (concept review), [design_review_report.md](design_review_report.md) (design review)
 
@@ -850,6 +850,36 @@ The live site stays on the tournament's Cloudflare Pages project. The archive is
 - **Status bar and panel:** online or offline; last push, pull and publish; ballots in versus expected per room; share left; host number; queued ops; devices. Every state has a text label.
 - **Memory.** The backend runs with `--max-old-space-size=2048`, and Theia modules that are not needed are left out.
 - **Updates.** `electron-updater` 6.8.11 uses the GitHub provider with `autoInstallOnAppQuit=false`. Before installing, it checks the downloaded file's SHA-256 against `SHA256SUMS`, which is published in a separate `simpletab/update-hashes` GitHub release. That release is uploaded by a second CI job using a different token. The app is unsigned, and the install guide explains SmartScreen.
+
+#### 11.1 Guided workflow (amendment 8)
+
+The first builds gave every feature its own page: a flat menu of 20 pages, no current round, no link from one step to the next, rules that could only be chosen through a preset at creation, and online settings split across Credentials and Releases. Amendment 8 turns the screens into one procedure. It adds no op types: `round.set_completion`, `round.create`, `settings.update` (with its rule-change guards), `settings.resave_ballots` and `break.categories_save` already exist in core.
+
+**Part 1: a menu that follows the tournament.**
+- The navigation is grouped: **Prepare** (Setup, Participants, Settings, Online), **Round** (named after the current round), **After the rounds** (Standings, Break, Releases, Feedback), **Tools** (Devices, Proposals, Assistant mode, Projector, Links, Changelog, Credentials, Host Status, Extensions). A group with nothing the user may open is hidden.
+- The Round group is a stepper: Check-in → Draw → Allocation → Release draw → Motions → Results → Complete round. Each step shows a state in text and an icon, never colour alone: **Done**, **Next**, **Waiting** (with the reason, for example "Confirm the draw first"), or **Optional** (Check-in).
+- Step states come from one pure function, `computeRoundWorkflow(state, roundId)` in `packages/tab-ui/src/browser/workflow/`, tested on its own. It reads only the projected state, so a staff device shows the same steps as the host. The rules: Draw is done when the draw is confirmed or released; Allocation when every debate has a chair; Release draw when the draw is released to teams; Motions when the motions are released; Results when every debate's ballot is confirmed; Complete when `round.completed` is true.
+- The page that is open is highlighted, and the current round is shown in the group's title.
+
+**Part 2: steps that lead to each other.**
+- **Current round** is the first round that is neither completed nor cancelled (the existing `getDefaultRoundId`). A **Complete round** button, on the Results page and as the stepper's last step, submits `round.set_completion`; its guards already refuse a round with unconfirmed ballots, and the refusal is shown with the reasons. Reopening uses the same op. The round pickers then move to the next round by themselves.
+- Pages can open other pages: an `openPage(page, { roundId })` service (Theia commands underneath) is passed to every view. Every empty state becomes an `EmptyState` with the action that fixes it ("No tournament open" → **Create or open a tournament**; "No debates drawn" → **Go to Draw**; "No break categories" → **Set up the break**).
+- Buttons for steps that cannot run yet are shown disabled with the reason underneath, instead of hidden.
+- Generating a draw when fewer teams are marked available than are registered asks first ("12 teams are not checked in for Round 3. Draw anyway?").
+
+**Part 3: settings in one place.**
+- A **Settings** page replaces Setup's settings form. It has sections for Basics, Scoring, Draw rules (pairing method, side allocation, odd brackets, pull-up restriction, conflict avoidance), Standings (team and speaker precedence), Adjudicator allocation (the weights and penalties), Break and elimination rounds (categories and sizes, plus **Add elimination rounds**, which uses `round.create` with the labels from `eliminationRoundLabels`), and Public information. Every field the preset sets can be changed here; the preset becomes a starting point, and **Apply a preset** uses the existing `planPresetApply` to show the change list before saving.
+- Each save is one `settings.update` op, checked with `preferenceChangeProblems`. A change that alters results already entered (score scale, reply scores) shows what it affects and offers `settings.resave_ballots`; a change that alters standings order says so before saving. Changes the guards refuse show the reasons and are not saved.
+- Setup's "Primary break size" is removed; break sizes live only under Settings › Break, and the Break page links there.
+- An **Online** page holds every online setting: the four add-on switches, ballot collection mode, trusted signed ballots, the Cloudflare account and project, and the GitHub archive (repository, mirror switch, **Archive now**). Credentials keeps only the secrets and the setup checklist, which gains a row per add-on that is switched on.
+- **Releases** is the one place that changes release gates; the stepper's Release draw step opens it. Draw and Motions show the current release state as text with a link there, instead of their own release buttons.
+
+**Part 4: the new-tournament wizard.**
+- **Create a tournament** opens a wizard: Basics (name, short name, slug, folder) → Format and rules preset → Scoring → Rounds (preliminary rounds) → Break (categories and sizes) → Public information → Online add-ons (optional, all off by default) → Review. Each step validates before **Next**, and **Back** keeps answers.
+- It calls `createTournament` with the format and preset, then submits the remaining answers as the tournament's first ops (`settings.update`, `break.categories_save`, `round.create` for elimination rounds), so the changelog records every choice. The Online step only saves `OnlineSettings`; no service is contacted until the user turns an add-on on later.
+- The texts are new tab-ui keys in English and Bangla, adapted from CrabbyTab's `setup.wizard.*` messages.
+
+**Steps.** Amendment 8 is built in four steps, one per part, each with unit tests for the new pure functions and components, `npm run lint`, `npm run i18n:check`, the build, and a look at the running app.
 
 ### 12. Internationalisation
 

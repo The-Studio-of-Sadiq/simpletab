@@ -14,6 +14,7 @@ import { commandActionRunner } from "../actions/action-runner";
 import { CredentialsView } from "../components/credentials-view";
 import { onLocaleChange, t } from "../i18n";
 import { TournamentStore } from "../store/tournament-store";
+import { PageNavigator } from "../workflow/page-navigation";
 
 @injectable()
 export class CredentialsWidget extends ReactWidget {
@@ -29,6 +30,9 @@ export class CredentialsWidget extends ReactWidget {
     @inject(CredentialsService)
     @optional()
     private readonly credentialsService?: CredentialsService,
+    @inject(PageNavigator)
+    @optional()
+    private readonly navigator?: PageNavigator,
   ) {
     super();
     const commandRunner = commandActionRunner(commands);
@@ -82,6 +86,7 @@ export class CredentialsWidget extends ReactWidget {
 
   protected override render(): React.ReactNode {
     const snapshot = this.store.getSnapshot();
+    const navigator = this.navigator;
     return (
       <CredentialsView
         state={snapshot.state}
@@ -89,6 +94,13 @@ export class CredentialsWidget extends ReactWidget {
         available={this.credentialsService !== undefined}
         credentialsStatus={this.credentialsStatus}
         run={this.run}
+        onNavigate={
+          navigator
+            ? (page, opts) => {
+                void navigator.openPage(page, opts);
+              }
+            : undefined
+        }
       />
     );
   }

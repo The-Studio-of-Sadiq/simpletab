@@ -8,6 +8,7 @@ import {
 } from "@simpletab/host/lib/common/projector-protocol";
 import * as React from "@theia/core/shared/react";
 import type { ActionRunner } from "../actions/action";
+import { openSetupPageAction } from "../actions/navigation-actions";
 import {
   closeProjectorAction,
   openProjectorAction,
@@ -18,6 +19,8 @@ import {
   updateProjectorControlAction,
 } from "../actions/projector-actions";
 import { t } from "../i18n";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
+import { EmptyState } from "./empty-state";
 import { RoundPicker } from "./round-picker";
 
 export interface ProjectorControlViewProps {
@@ -27,6 +30,7 @@ export interface ProjectorControlViewProps {
   nowMs?: number;
   /** Every button runs the same command the palette offers. */
   run: ActionRunner;
+  onNavigate?: PageNavigateHandler;
 }
 
 export const ProjectorControlView: React.FC<ProjectorControlViewProps> = ({
@@ -35,6 +39,7 @@ export const ProjectorControlView: React.FC<ProjectorControlViewProps> = ({
   control,
   nowMs,
   run,
+  onNavigate,
 }) => {
   const baseId = React.useId();
   const [durationMinutes, setDurationMinutes] = React.useState(() =>
@@ -80,6 +85,15 @@ export const ProjectorControlView: React.FC<ProjectorControlViewProps> = ({
             : t("projector.windowStatusClosed")}
         </span>
       </div>
+
+      {state === null ? (
+        <EmptyState
+          message={t("projector.noTournament")}
+          actionLabel={onNavigate ? t("common.createOrOpenTournament") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupPageAction.id}
+        />
+      ) : null}
 
       {!available ? (
         <div className="simpletab-alert simpletab-alert-warning" role="alert">

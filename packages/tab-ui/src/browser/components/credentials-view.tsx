@@ -28,6 +28,10 @@ import type { ActionRunner } from "../actions/action";
 import { t } from "../i18n";
 import { stateHasPermission } from "../lib/permissions";
 
+import { openSetupPageAction } from "../actions/navigation-actions";
+import { EmptyState } from "./empty-state";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
+
 export { normalizeGithubRepo } from "../actions/credentials-actions";
 
 export interface CredentialsViewProps {
@@ -37,6 +41,7 @@ export interface CredentialsViewProps {
   credentialsStatus: readonly CredentialStatusEntry[];
   /** Runs the same commands the palette offers; the page never calls the host itself. */
   run: ActionRunner;
+  onNavigate?: PageNavigateHandler;
 }
 
 function formatLastTested(entry: CredentialStatusEntry | undefined): string {
@@ -75,6 +80,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
   available,
   credentialsStatus,
   run,
+  onNavigate,
 }) => {
   const baseId = React.useId();
   const canManage =
@@ -570,9 +576,14 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
         </h3>
         <p className="simpletab-hint">{t("credentials.onlineSectionHint")}</p>
         {!status.open ? (
-          <div className="simpletab-hint">
-            {t("credentials.noTournamentOnline")}
-          </div>
+          <EmptyState
+            message={t("credentials.noTournamentOnline")}
+            actionLabel={
+              onNavigate ? t("common.createOrOpenTournament") : undefined
+            }
+            onAction={onNavigate ? () => onNavigate("setup") : undefined}
+            actionId={openSetupPageAction.id}
+          />
         ) : null}
 
         <div className="simpletab-form">

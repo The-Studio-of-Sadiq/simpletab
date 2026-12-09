@@ -37,6 +37,8 @@ import {
 } from "../actions/draw-actions";
 import { openSetupAction } from "../actions/releases-actions";
 import { t } from "../i18n";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
+import { EmptyState } from "./empty-state";
 import { InlineOpError, type InlineOpErrorData } from "./inline-op-error";
 import { LockBanner } from "./lock-banner";
 import { getDefaultRoundId, RoundPicker } from "./round-picker";
@@ -46,6 +48,9 @@ export interface DrawViewProps {
   status: HostStatus;
   selectedRoundId?: string;
   onSelectRound?: (roundId: string) => void;
+  onNavigate?: PageNavigateHandler;
+  /** Asks the user before drawing when some eligible teams are not checked in; tests pass a stub. */
+  confirmGenerate?: (message: string) => boolean;
   /** Runs the same commands as the palette; no op building happens here. */
   run: ActionRunner;
   onGetChangelog?: () => Promise<PublicChainItem[]>;
@@ -127,6 +132,8 @@ export const DrawView: React.FC<DrawViewProps> = ({
   status,
   selectedRoundId: controlledRoundId,
   onSelectRound,
+  onNavigate,
+  confirmGenerate = (message) => window.confirm(message),
   run,
   onGetChangelog,
   lastGenerateSeq,
@@ -254,14 +261,21 @@ export const DrawView: React.FC<DrawViewProps> = ({
 
   const expiryHours = state?.tournament.preferences.checkInExpiresAfterHours;
 
-  const eligibleAvailableTeams = React.useMemo(() => {
+  const eligibleTeams = React.useMemo(() => {
     if (state === null || selectedRound === undefined) {
       return [];
     }
-    return getEligibleTeamsForRound(state.teams, selectedRound).filter((team) =>
+    return getEligibleTeamsForRound(state.teams, selectedRound);
+  }, [state, selectedRound]);
+
+  const eligibleAvailableTeams = React.useMemo(() => {
+    if (selectedRound === undefined) {
+      return [];
+    }
+    return eligibleTeams.filter((team) =>
       isAvailableForRound(team, selectedRound, expiryHours),
     );
-  }, [state, selectedRound, expiryHours]);
+  }, [eligibleTeams, selectedRound, expiryHours]);
 
   const placedTeamIds = React.useMemo(() => {
     const ids = new Set<string>();
@@ -312,19 +326,12 @@ export const DrawView: React.FC<DrawViewProps> = ({
         <div className="simpletab-header">
           <h1 className="simpletab-title">{t("draw.title")}</h1>
         </div>
-        <div className="simpletab-alert">
-          <p>{t("common.noTournamentPrompt")}</p>
-          <button
-            type="button"
-            className="theia-button"
-            data-action={openSetupAction.id}
-            onClick={() => {
-              void run(openSetupAction, {});
-            }}
-          >
-            {t("common.openSetupButton")}
-          </button>
-        </div>
+        <EmptyState
+          message={t("common.noTournamentPrompt")}
+          actionLabel={onNavigate ? t("common.createOrOpenTournament") : undefined}
+          actionId={openSetupAction.id}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+        />
       </div>
     );
   }
@@ -359,6 +366,20 @@ export const DrawView: React.FC<DrawViewProps> = ({
         errors: [t("draw.seedInvalid")],
       });
       return;
+    }
+
+    const activeRegisteredCount = eligibleTeams.filter((team) => !team.isSwing).length;
+    const missingCheckinCount = activeRegisteredCount - eligibleAvailableTeams.length;
+    if (missingCheckinCount > 0) {
+      const confirmed = confirmGenerate(
+        t("draw.confirmUncheckedTeams", {
+          count: missingCheckinCount,
+          round: selectedRound.name,
+        }),
+      );
+      if (!confirmed) {
+        return;
+      }
     }
 
     setGenerating(true);
@@ -693,9 +714,12 @@ export const DrawView: React.FC<DrawViewProps> = ({
       </div>
 
       {selectedRound === undefined ? (
-        <div className="simpletab-alert" role="status">
-          {t("draw.noRounds")}
-        </div>
+        <EmptyState
+          message={t("draw.noRounds")}
+          actionLabel={onNavigate ? t("common.openSetupButton") : undefined}
+          actionId={openSetupAction.id}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+        />
       ) : (
         <>
           <section

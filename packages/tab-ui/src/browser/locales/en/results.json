@@ -119,5 +119,15 @@
   "results.validationRankBp": "Give each team a different rank from 1st to 4th.",
   "results.validationRankCount": "Give each team a different rank from 1 to {count}.",
   "results.validationLowPoint": "{higher} is ranked above {lower} with a lower total ({higherTotal} vs {lowerTotal}). Low-point wins are not allowed.",
-  "results.validationTie": "{higher} and {lower} have the same total ({total}); team totals cannot tie."
+  "results.validationTie": "{higher} and {lower} have the same total ({total}); team totals cannot tie.",
+  "results.completeSectionTitle": "Complete round",
+  "results.completeRoundButton": "Complete {round}",
+  "results.waitingForLabel": "Waiting for:",
+  "results.roundComplete": "{round} is complete",
+  "results.roundCompleteWithNext": "{round} is complete. Next: {nextRound}",
+  "results.goToNextDrawButton": "Go to {nextRound} draw",
+  "results.reopenRoundButton": "Reopen round",
+  "results.reopenOverrideReasonLabel": "Rule override reason (required if a later round already has a draw)",
+  "results.reopenOverrideReasonPlaceholder": "Reason for reopening this round",
+  "results.roundCancelledNote": "This round is cancelled."
 }

@@ -31,9 +31,12 @@ import type {
 import type { HostStatus, ProjectedState } from "@simpletab/host/lib/common/host-protocol";
 import * as React from "@theia/core/shared/react";
 import type { ActionRunner } from "../actions/action";
+import { openParticipantsPageAction } from "../actions/navigation-actions";
 import { openSetupAction } from "../actions/releases-actions";
 import { t } from "../i18n";
 import { stateHasPermission } from "../lib/permissions";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
+import { EmptyState } from "./empty-state";
 import { LockBanner } from "./lock-banner";
 
 export interface StandingsViewProps {
@@ -41,6 +44,7 @@ export interface StandingsViewProps {
   status: HostStatus;
   /** Standings has no mutating actions; this only runs the shared cancel-lock and Setup commands. */
   run: ActionRunner;
+  onNavigate?: PageNavigateHandler;
 }
 
 type StandingsTabId =
@@ -161,6 +165,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
   state,
   status,
   run,
+  onNavigate,
 }) => {
   const baseId = React.useId();
   const [asOfRoundId, setAsOfRoundId] = React.useState("");
@@ -282,19 +287,12 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
         <div className="simpletab-header">
           <h1 className="simpletab-title">{t("standings.title")}</h1>
         </div>
-        <div className="simpletab-alert">
-          <p>{t("common.noTournamentPrompt")}</p>
-          <button
-            type="button"
-            className="theia-button"
-            data-action={openSetupAction.id}
-            onClick={() => {
-              void run(openSetupAction, {});
-            }}
-          >
-            {t("common.openSetupButton")}
-          </button>
-        </div>
+        <EmptyState
+          message={t("common.noTournamentPrompt")}
+          actionLabel={onNavigate ? t("common.createOrOpenTournament") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupAction.id}
+        />
       </div>
     );
   }
@@ -355,7 +353,20 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
     onlyCategoryId?: string,
   ): React.ReactNode => {
     if (rows.length === 0) {
-      return <p className="simpletab-empty">{emptyMessage}</p>;
+      const canGoToParticipants =
+        onNavigate !== undefined && emptyMessage === t("standings.emptyTeams");
+      return (
+        <EmptyState
+          message={emptyMessage}
+          actionLabel={
+            canGoToParticipants ? t("common.goToParticipantsButton") : undefined
+          }
+          onAction={
+            canGoToParticipants ? () => onNavigate("participants") : undefined
+          }
+          actionId={openParticipantsPageAction.id}
+        />
+      );
     }
     const rankCounts = countRanks(rows);
     const showInstitution = rows.some((row) => (row.institutionCode?.length ?? 0) > 0);
@@ -416,7 +427,20 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
     isReplies: boolean,
   ): React.ReactNode => {
     if (rows.length === 0) {
-      return <p className="simpletab-empty">{emptyMessage}</p>;
+      const canGoToParticipants =
+        onNavigate !== undefined && emptyMessage === t("standings.emptyTeams");
+      return (
+        <EmptyState
+          message={emptyMessage}
+          actionLabel={
+            canGoToParticipants ? t("common.goToParticipantsButton") : undefined
+          }
+          onAction={
+            canGoToParticipants ? () => onNavigate("participants") : undefined
+          }
+          actionId={openParticipantsPageAction.id}
+        />
+      );
     }
     const rankCounts = countRanks(rows);
     const cols: SpeakerColumnSpec[] = isReplies

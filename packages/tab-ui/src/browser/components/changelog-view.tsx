@@ -16,6 +16,8 @@ import type { ActionRunner } from "../actions/action";
 import { undoChangelogOpAction } from "../actions/changelog-actions";
 import { openSetupAction } from "../actions/releases-actions";
 import { t } from "../i18n";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
+import { EmptyState } from "./empty-state";
 import { InlineOpError, type InlineOpErrorData } from "./inline-op-error";
 import { LockBanner } from "./lock-banner";
 
@@ -26,6 +28,7 @@ export interface ChangelogViewProps {
   onGetOpUndoInfo?: () => Promise<OpUndoInfo[]>;
   /** Changelog's only mutating action is Undo, which this runner supplies. */
   run: ActionRunner;
+  onNavigate?: PageNavigateHandler;
 }
 
 function actorTypeLabel(actorType: ActorType): string {
@@ -47,6 +50,7 @@ export const ChangelogView: React.FC<ChangelogViewProps> = ({
   onGetChangelog,
   onGetOpUndoInfo,
   run,
+  onNavigate,
 }) => {
   const baseId = React.useId();
   const [items, setItems] = React.useState<PublicChainItem[]>([]);
@@ -98,19 +102,12 @@ export const ChangelogView: React.FC<ChangelogViewProps> = ({
         <div className="simpletab-header">
           <h1 className="simpletab-title">{t("changelog.title")}</h1>
         </div>
-        <div className="simpletab-alert">
-          <p>{t("common.noTournamentPrompt")}</p>
-          <button
-            type="button"
-            className="theia-button"
-            data-action={openSetupAction.id}
-            onClick={() => {
-              void run(openSetupAction, {});
-            }}
-          >
-            {t("common.openSetupButton")}
-          </button>
-        </div>
+        <EmptyState
+          message={t("common.noTournamentPrompt")}
+          actionLabel={onNavigate ? t("common.createOrOpenTournament") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupAction.id}
+        />
       </div>
     );
   }

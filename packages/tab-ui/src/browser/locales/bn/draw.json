@@ -65,5 +65,6 @@
   "draw.swingDisabledInRound": "TODO: Not in {round}",
   "draw.swingIncludeButton": "TODO: Include in round",
   "draw.swingExcludeButton": "TODO: Exclude from round",
-  "draw.currentRoomSummary": "TODO: {room}: {teams}"
+  "draw.currentRoomSummary": "TODO: {room}: {teams}",
+  "draw.confirmUncheckedTeams": "{count}টি দল {round}-এর জন্য চেক-ইন করেনি। তবুও ড্র তৈরি করবেন?"
 }

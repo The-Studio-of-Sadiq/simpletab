@@ -33,6 +33,8 @@ import {
   localDateTimeToUtcIso,
   utcIsoToLocalParts,
 } from "../lib/deadline";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
+import { EmptyState } from "./empty-state";
 import { InlineOpError, type InlineOpErrorData } from "./inline-op-error";
 import { LockBanner } from "./lock-banner";
 import { getDefaultRoundId, RoundPicker } from "./round-picker";
@@ -45,6 +47,7 @@ export interface MotionsViewProps {
   /** Runs the same commands as the palette; no op building happens here. */
   run: ActionRunner;
   nowIso?: string;
+  onNavigate?: PageNavigateHandler;
 }
 
 interface RetryEntry {
@@ -92,6 +95,7 @@ export const MotionsView: React.FC<MotionsViewProps> = ({
   onSelectRound,
   run,
   nowIso,
+  onNavigate,
 }) => {
   const baseId = React.useId();
   const [uncontrolledRoundId, setUncontrolledRoundId] = React.useState("");
@@ -226,19 +230,12 @@ export const MotionsView: React.FC<MotionsViewProps> = ({
         <div className="simpletab-header">
           <h1 className="simpletab-title">{t("motions.title")}</h1>
         </div>
-        <div className="simpletab-alert">
-          <p>{t("common.noTournamentPrompt")}</p>
-          <button
-            type="button"
-            className="theia-button"
-            data-action={openSetupAction.id}
-            onClick={() => {
-              void run(openSetupAction, {});
-            }}
-          >
-            {t("common.openSetupButton")}
-          </button>
-        </div>
+        <EmptyState
+          message={t("common.noTournamentPrompt")}
+          actionLabel={onNavigate ? t("common.createOrOpenTournament") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupAction.id}
+        />
       </div>
     );
   }
@@ -532,9 +529,12 @@ export const MotionsView: React.FC<MotionsViewProps> = ({
       />
 
       {selectedRound === undefined ? (
-        <div className="simpletab-alert" role="status">
-          {t("motions.noRounds")}
-        </div>
+        <EmptyState
+          message={t("motions.noRounds")}
+          actionLabel={onNavigate ? t("common.openSetupButton") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupAction.id}
+        />
       ) : (
         <>
           <section

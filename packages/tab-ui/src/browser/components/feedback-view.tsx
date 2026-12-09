@@ -34,6 +34,8 @@ import {
 import { openSetupAction } from "../actions/releases-actions";
 import { t } from "../i18n";
 import { stateHasPermission } from "../lib/permissions";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
+import { EmptyState } from "./empty-state";
 import { InlineOpError, type InlineOpErrorData } from "./inline-op-error";
 import { LockBanner } from "./lock-banner";
 import { getDefaultRoundId, RoundPicker } from "./round-picker";
@@ -46,6 +48,7 @@ export interface FeedbackViewProps {
   /** Feedback actions are the only way this page changes tournament data. */
   run: ActionRunner;
   nowIso?: string;
+  onNavigate?: PageNavigateHandler;
 }
 
 interface RowErrorEntry {
@@ -86,6 +89,7 @@ export const FeedbackView: React.FC<FeedbackViewProps> = ({
   onSelectRound,
   run,
   nowIso,
+  onNavigate,
 }) => {
   const baseId = React.useId();
   const [uncontrolledRoundId, setUncontrolledRoundId] = React.useState("");
@@ -224,19 +228,12 @@ export const FeedbackView: React.FC<FeedbackViewProps> = ({
         <div className="simpletab-header">
           <h1 className="simpletab-title">{t("feedback.title")}</h1>
         </div>
-        <div className="simpletab-alert">
-          <p>{t("common.noTournamentPrompt")}</p>
-          <button
-            type="button"
-            className="theia-button"
-            data-action={openSetupAction.id}
-            onClick={() => {
-              void run(openSetupAction, {});
-            }}
-          >
-            {t("common.openSetupButton")}
-          </button>
-        </div>
+        <EmptyState
+          message={t("common.noTournamentPrompt")}
+          actionLabel={onNavigate ? t("common.createOrOpenTournament") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupAction.id}
+        />
       </div>
     );
   }
@@ -662,9 +659,12 @@ export const FeedbackView: React.FC<FeedbackViewProps> = ({
       />
 
       {selectedRound === undefined ? (
-        <div className="simpletab-alert" role="status">
-          {t("feedback.noRounds")}
-        </div>
+        <EmptyState
+          message={t("feedback.noRounds")}
+          actionLabel={onNavigate ? t("common.openSetupButton") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupAction.id}
+        />
       ) : (
         <>
           <section

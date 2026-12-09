@@ -10,8 +10,11 @@ import type {
 import * as React from "@theia/core/shared/react";
 import type { ActionRunner, SimpleTabAction } from "../actions/action";
 import { setParticipantAction, setVenueAction } from "../actions/checkin-actions";
+import { openParticipantsPageAction } from "../actions/navigation-actions";
 import { openSetupAction } from "../actions/releases-actions";
 import { t } from "../i18n";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
+import { EmptyState } from "./empty-state";
 import { InlineOpError, type InlineOpErrorData } from "./inline-op-error";
 import { LockBanner } from "./lock-banner";
 import { getDefaultRoundId, RoundPicker } from "./round-picker";
@@ -28,6 +31,7 @@ export interface CheckinViewProps {
   onSelectRound?: (roundId: string) => void;
   /** Runs the same commands as the palette; no op building happens here. */
   run: ActionRunner;
+  onNavigate?: PageNavigateHandler;
 }
 
 interface RowErrorState {
@@ -45,6 +49,7 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
   selectedRoundId: controlledRoundId,
   onSelectRound,
   run,
+  onNavigate,
 }) => {
   const baseId = React.useId();
   const [activeTab, setActiveTab] = React.useState<CheckinTabId>("teams");
@@ -113,19 +118,12 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
         <div className="simpletab-header">
           <h1 className="simpletab-title">{t("checkin.title")}</h1>
         </div>
-        <div className="simpletab-alert">
-          <p>{t("common.noTournamentPrompt")}</p>
-          <button
-            type="button"
-            className="theia-button"
-            data-action={openSetupAction.id}
-            onClick={() => {
-              void run(openSetupAction, {});
-            }}
-          >
-            {t("common.openSetupButton")}
-          </button>
-        </div>
+        <EmptyState
+          message={t("common.noTournamentPrompt")}
+          actionLabel={onNavigate ? t("common.createOrOpenTournament") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupAction.id}
+        />
       </div>
     );
   }
@@ -463,9 +461,12 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
       />
 
       {selectedRound === undefined ? (
-        <div className="simpletab-alert" role="status">
-          {t("checkin.noRounds")}
-        </div>
+        <EmptyState
+          message={t("checkin.noRounds")}
+          actionLabel={onNavigate ? t("common.openSetupButton") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupAction.id}
+        />
       ) : (
         <>
           <div
@@ -591,7 +592,20 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
               aria-labelledby={`${baseId}-tab-teams`}
             >
               {filteredTeams.length === 0 ? (
-                <p className="simpletab-empty">{t("checkin.emptyTeams")}</p>
+                <EmptyState
+                  message={t("checkin.emptyTeams")}
+                  actionLabel={
+                    onNavigate && eligibleTeams.length === 0
+                      ? t("common.goToParticipantsButton")
+                      : undefined
+                  }
+                  onAction={
+                    onNavigate && eligibleTeams.length === 0
+                      ? () => onNavigate("participants")
+                      : undefined
+                  }
+                  actionId={openParticipantsPageAction.id}
+                />
               ) : (
                 <div className="simpletab-table-wrap">
                   <table className="simpletab-table">
@@ -677,9 +691,20 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
               aria-labelledby={`${baseId}-tab-adjudicators`}
             >
               {filteredAdjudicators.length === 0 ? (
-                <p className="simpletab-empty">
-                  {t("checkin.emptyAdjudicators")}
-                </p>
+                <EmptyState
+                  message={t("checkin.emptyAdjudicators")}
+                  actionLabel={
+                    onNavigate && state.adjudicators.length === 0
+                      ? t("common.goToParticipantsButton")
+                      : undefined
+                  }
+                  onAction={
+                    onNavigate && state.adjudicators.length === 0
+                      ? () => onNavigate("participants")
+                      : undefined
+                  }
+                  actionId={openParticipantsPageAction.id}
+                />
               ) : (
                 <div className="simpletab-table-wrap">
                   <table className="simpletab-table">
@@ -775,7 +800,20 @@ export const CheckinView: React.FC<CheckinViewProps> = ({
               aria-labelledby={`${baseId}-tab-venues`}
             >
               {filteredVenues.length === 0 ? (
-                <p className="simpletab-empty">{t("checkin.emptyVenues")}</p>
+                <EmptyState
+                  message={t("checkin.emptyVenues")}
+                  actionLabel={
+                    onNavigate && state.venues.length === 0
+                      ? t("common.goToParticipantsButton")
+                      : undefined
+                  }
+                  onAction={
+                    onNavigate && state.venues.length === 0
+                      ? () => onNavigate("participants")
+                      : undefined
+                  }
+                  actionId={openParticipantsPageAction.id}
+                />
               ) : (
                 <div className="simpletab-table-wrap">
                   <table className="simpletab-table">

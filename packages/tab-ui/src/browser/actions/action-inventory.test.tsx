@@ -44,6 +44,7 @@ import { QrScanner } from "../components/qr-scanner";
 import { ReleasesView } from "../components/releases-view";
 import { ResultsView } from "../components/results-view";
 import { SetupView } from "../components/setup-view";
+import { SimpleTabNavView } from "../components/simpletab-nav-view";
 import { StandingsView } from "../components/standings-view";
 import { StatusView } from "../components/status-view";
 
@@ -672,10 +673,39 @@ describe("M8 action inventory", () => {
       source.matchAll(/export const (SIMPLETAB_OPEN_\w+_COMMAND) =\s*"([^"]+)"/g),
     );
     expect(commands).toHaveLength(NAVIGATION_ACTIONS.length);
+
+    const base = inventoryState();
+    const state = {
+      ...base,
+      permissions: [
+        ...(base.permissions ?? []),
+        "feedback.view",
+        "devices.manage",
+        "links.manage",
+        "credentials.manage",
+        "results.enter",
+      ],
+    } as unknown as ProjectedState;
+    const { container } = render(
+      <SimpleTabNavView
+        status={{ open: true, slug: "test", headSeq: 1, locks: [] }}
+        state={state}
+        locale="en"
+        onSelectRound={() => undefined}
+        onOpenPage={() => undefined}
+        onChangeLocale={() => undefined}
+      />,
+    );
+    expectRegisteredButtons(container);
+    const renderedActions = new Set(
+      Array.from(container.querySelectorAll("button[data-action]")).map((button) =>
+        button.getAttribute("data-action"),
+      ),
+    );
     for (const [, constant, id] of commands) {
       expect(ALL_ACTION_IDS.has(id!), id!).toBe(true);
-      expect(source, `${constant} must have data-action`).toContain(
-        `data-action={${constant}}`,
+      expect(renderedActions.has(id!), `${constant} (${id}) must be rendered with data-action`).toBe(
+        true,
       );
     }
   });

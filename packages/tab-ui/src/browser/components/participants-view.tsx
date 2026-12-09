@@ -24,7 +24,9 @@ import {
 } from "../actions/participants-actions";
 import { openSetupAction } from "../actions/releases-actions";
 import { t } from "../i18n";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
 import { CsvImportPanel } from "./csv-import-panel";
+import { EmptyState } from "./empty-state";
 
 export type ParticipantsTabId =
   | "institutions"
@@ -44,6 +46,7 @@ const TAB_ORDER: readonly ParticipantsTabId[] = [
 export interface ParticipantsViewProps {
   state: ProjectedState | null;
   run: ActionRunner;
+  onNavigate?: PageNavigateHandler;
 }
 
 interface OpNotice {
@@ -73,6 +76,7 @@ function defaultSpeakerDrafts(count: number): Array<{ id: string; name: string; 
 export const ParticipantsView: React.FC<ParticipantsViewProps> = ({
   state,
   run,
+  onNavigate,
 }) => {
   const baseId = React.useId();
   const [activeTab, setActiveTab] = React.useState<ParticipantsTabId>("institutions");
@@ -140,19 +144,12 @@ export const ParticipantsView: React.FC<ParticipantsViewProps> = ({
         <div className="simpletab-header">
           <h1 className="simpletab-title">{t("participants.title")}</h1>
         </div>
-        <div className="simpletab-alert">
-          <p>{t("common.noTournamentPrompt")}</p>
-          <button
-            type="button"
-            className="theia-button"
-            data-action={openSetupAction.id}
-            onClick={() => {
-              void run(openSetupAction, {});
-            }}
-          >
-            {t("common.openSetupButton")}
-          </button>
-        </div>
+        <EmptyState
+          message={t("common.noTournamentPrompt")}
+          actionLabel={onNavigate ? t("common.createOrOpenTournament") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupAction.id}
+        />
       </div>
     );
   }

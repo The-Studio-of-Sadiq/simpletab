@@ -1,10 +1,16 @@
 import type { ProjectedState } from "@simpletab/host/lib/common/host-protocol";
 import * as React from "@theia/core/shared/react";
 import type { ActionRunner } from "../actions/action";
-import { openCheckinPageAction, openResultsPageAction } from "../actions/navigation-actions";
+import {
+  openCheckinPageAction,
+  openResultsPageAction,
+  openSetupPageAction,
+} from "../actions/navigation-actions";
 import { importQrBallotAction } from "../actions/results-actions";
 import { t } from "../i18n";
 import { qrFailureMessage } from "../lib/qr-messages";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
+import { EmptyState } from "./empty-state";
 import { QrScanner } from "./qr-scanner";
 
 export interface AssistantViewProps {
@@ -14,6 +20,7 @@ export interface AssistantViewProps {
   run: ActionRunner;
   /** Lets tests replace the webcam scanner. */
   renderScanner?: (onCodes: (codes: string[]) => void) => React.ReactNode;
+  onNavigate?: PageNavigateHandler;
 }
 
 interface ScanEntry {
@@ -40,6 +47,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
   canScan,
   run,
   renderScanner,
+  onNavigate,
 }) => {
   const [entries, setEntries] = React.useState<ScanEntry[]>([]);
   const nextId = React.useRef(1);
@@ -66,7 +74,17 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
   );
 
   if (state === null) {
-    return <p className="simpletab-hint">{t("assistant.noTournament")}</p>;
+    return (
+      <div className="simpletab-page">
+        <h2 className="simpletab-title">{t("assistant.title")}</h2>
+        <EmptyState
+          message={t("assistant.noTournament")}
+          actionLabel={onNavigate ? t("common.createOrOpenTournament") : undefined}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+          actionId={openSetupPageAction.id}
+        />
+      </div>
+    );
   }
 
   return (

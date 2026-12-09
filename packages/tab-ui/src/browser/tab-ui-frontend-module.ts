@@ -76,6 +76,7 @@ import {
   TournamentStore,
   TournamentWorkspaceOpener,
 } from "./store/tournament-store";
+import { PageNavigator } from "./workflow/page-navigation";
 import { TheiaTournamentWorkspaceOpener } from "./workspace-sync";
 import "./style/simpletab-status.css";
 import "./style/simpletab.css";
@@ -126,6 +127,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
   bind(TheiaTournamentWorkspaceOpener).toSelf().inSingletonScope();
   bind(TournamentWorkspaceOpener).toService(TheiaTournamentWorkspaceOpener);
   bind(TournamentStore).toSelf().inSingletonScope();
+  bind(PageNavigator).toSelf().inSingletonScope();
 
   // Resolved on each call, not at injection: the store depends on FileService through the workspace.
   bind(FileGuardContext)

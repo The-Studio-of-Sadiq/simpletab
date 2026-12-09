@@ -1,13 +1,14 @@
 import { CommandService, DisposableCollection } from "@theia/core/lib/common";
 import { Message } from "@theia/core/lib/browser";
 import { ReactWidget } from "@theia/core/lib/browser/widgets/react-widget";
-import { inject, injectable, postConstruct } from "@theia/core/shared/inversify";
+import { inject, injectable, optional, postConstruct } from "@theia/core/shared/inversify";
 import * as React from "@theia/core/shared/react";
 import type { ActionRunner } from "../actions/action";
 import { commandActionRunner } from "../actions/action-runner";
 import { FeedbackView } from "../components/feedback-view";
 import { onLocaleChange, t } from "../i18n";
 import { TournamentStore } from "../store/tournament-store";
+import { PageNavigator } from "../workflow/page-navigation";
 
 @injectable()
 export class FeedbackWidget extends ReactWidget {
@@ -20,6 +21,7 @@ export class FeedbackWidget extends ReactWidget {
   constructor(
     @inject(TournamentStore) private readonly store: TournamentStore,
     @inject(CommandService) commands: CommandService,
+    @inject(PageNavigator) @optional() private readonly navigator?: PageNavigator,
   ) {
     super();
     this.run = commandActionRunner(commands);
@@ -55,6 +57,7 @@ export class FeedbackWidget extends ReactWidget {
 
   protected override render(): React.ReactNode {
     const snapshot = this.store.getSnapshot();
+    const navigator = this.navigator;
     return (
       <FeedbackView
         state={snapshot.state}
@@ -62,6 +65,13 @@ export class FeedbackWidget extends ReactWidget {
         selectedRoundId={this.store.getSelectedRoundId() ?? undefined}
         onSelectRound={(roundId) => this.store.setSelectedRoundId(roundId)}
         run={this.run}
+        onNavigate={
+          navigator
+            ? (page, opts) => {
+                void navigator.openPage(page, opts);
+              }
+            : undefined
+        }
       />
     );
   }

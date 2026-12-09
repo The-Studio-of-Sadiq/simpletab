@@ -4,6 +4,7 @@ import {
   usesPerAdjudicatorSheets,
   type DebateIntakeStatus,
 } from "@simpletab/core/features/tournament/application/ballotIntake";
+import { checkRoundReopen } from "@simpletab/core/features/tournament/application/stateGuards";
 import {
   debateBallotRules,
   diffBallots,
@@ -16,6 +17,7 @@ import type { Debate, DebateSide } from "@simpletab/core/types";
 import type { HostStatus, ProjectedState } from "@simpletab/host/lib/common/host-protocol";
 import * as React from "@theia/core/shared/react";
 import type { ActionRunner } from "../actions/action";
+import { openDrawPageAction } from "../actions/navigation-actions";
 import {
   acceptLateBallotAction,
   confirmBallotAction,
@@ -24,6 +26,7 @@ import {
   initialFormEntry,
   recordBallotIntakeAction,
   resolveResultsCheckState,
+  setRoundCompletionAction,
 } from "../actions/results-actions";
 import { openSetupAction } from "../actions/releases-actions";
 import { t } from "../i18n";
@@ -35,7 +38,10 @@ import {
 } from "../lib/deadline";
 import { stateHasPermission } from "../lib/permissions";
 import { splitQrCodes } from "../lib/qr-messages";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
+import { computeRoundWorkflow } from "../workflow/round-workflow";
 import { BallotForm, type BallotSubmitOutcome } from "./ballot-form";
+import { EmptyState } from "./empty-state";
 import { InlineOpError, type InlineOpErrorData } from "./inline-op-error";
 import { LockBanner } from "./lock-banner";
 import { getDefaultRoundId, RoundPicker } from "./round-picker";
@@ -45,6 +51,7 @@ export interface ResultsViewProps {
   status: HostStatus;
   selectedRoundId?: string;
   onSelectRound?: (roundId: string) => void;
+  onNavigate?: PageNavigateHandler;
   /** Results actions are the only way this page changes tournament data. */
   run: ActionRunner;
   currentActorId?: string;
@@ -126,6 +133,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   status,
   selectedRoundId: controlledRoundId,
   onSelectRound,
+  onNavigate,
   run,
   currentActorId,
   nowIso,
@@ -156,6 +164,16 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   const [intakeError, setIntakeError] = React.useState<InlineOpErrorData | null>(
     null,
   );
+
+  // Complete round section
+  const [completionBusy, setCompletionBusy] = React.useState(false);
+  const [completionError, setCompletionError] =
+    React.useState<InlineOpErrorData | null>(null);
+  const [justCompletedRoundId, setJustCompletedRoundId] = React.useState<
+    string | null
+  >(null);
+  const [reopenOverrideReason, setReopenOverrideReason] = React.useState("");
+  const [reopenNeedsOverride, setReopenNeedsOverride] = React.useState(false);
 
   React.useEffect(() => {
     if (state === null) {
@@ -221,25 +239,27 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     [roundDebates, selectedDebateId],
   );
 
+  React.useEffect(() => {
+    setCompletionError(null);
+    setJustCompletedRoundId(null);
+    setReopenOverrideReason("");
+    setReopenNeedsOverride(false);
+  }, [selectedRound?.id]);
+
   if (state === null) {
     return (
       <div className="simpletab-page">
         <div className="simpletab-header">
           <h1 className="simpletab-title">{t("results.title")}</h1>
         </div>
-        <div className="simpletab-alert">
-          <p>{t("common.noTournamentPrompt")}</p>
-          <button
-            type="button"
-            className="theia-button"
-            data-action={openSetupAction.id}
-            onClick={() => {
-              void run(openSetupAction, {});
-            }}
-          >
-            {t("common.openSetupButton")}
-          </button>
-        </div>
+        <EmptyState
+          message={t("common.noTournamentPrompt")}
+          actionLabel={
+            onNavigate ? t("common.createOrOpenTournament") : undefined
+          }
+          actionId={openSetupAction.id}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+        />
       </div>
     );
   }
@@ -251,6 +271,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   const canEnterLate = stateHasPermission(state, "results.enter_late");
   const canConfirmOthers = stateHasPermission(state, "results.confirm_others");
   const canIntake = stateHasPermission(state, "ballots.intake");
+  const canManageRounds = stateHasPermission(state, "rounds.manage");
   const twoTeam = isTwoTeamFormat(state.tournament.format);
 
   const handleSelectRound = (roundId: string): void => {
@@ -512,6 +533,77 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     setIntakeMessage(t("results.intakeSuccess", { code: trimmed }));
   };
 
+  const roundWorkflow =
+    selectedRound !== undefined
+      ? computeRoundWorkflow(state, selectedRound.id)
+      : null;
+  const completionBlockers = roundWorkflow?.completionBlockers ?? [];
+  const reopenWarnings =
+    selectedRound !== undefined && selectedRound.completed
+      ? checkRoundReopen(selectedRound, {
+          rounds: state.rounds,
+          debates: state.debates,
+          ballots: state.ballots,
+        })
+      : [];
+  const sortedRounds = [...state.rounds].sort(
+    (left, right) => left.seq - right.seq || left.id.localeCompare(right.id),
+  );
+  const nextRound =
+    selectedRound !== undefined
+      ? sortedRounds.find(
+          (round) =>
+            round.id !== selectedRound.id &&
+            round.cancelled !== true &&
+            round.completed !== true &&
+            round.seq > selectedRound.seq,
+        ) ??
+        sortedRounds.find(
+          (round) =>
+            round.id !== selectedRound.id &&
+            round.cancelled !== true &&
+            round.completed !== true,
+        )
+      : undefined;
+
+  const handleSetCompletion = async (completed: boolean): Promise<void> => {
+    if (selectedRound === undefined) {
+      return;
+    }
+    setCompletionError(null);
+    setCompletionBusy(true);
+    const trimmedReason = reopenOverrideReason.trim();
+    try {
+      const res = await run(setRoundCompletionAction, {
+        roundId: selectedRound.id,
+        completed,
+        ...(!completed && trimmedReason.length > 0
+          ? { override: { reason: trimmedReason } }
+          : {}),
+      });
+      if (!res.ok) {
+        setCompletionError({
+          code: res.code,
+          errors: res.errors,
+          current: res.current,
+        });
+        if (!completed) {
+          setReopenNeedsOverride(true);
+        }
+        return;
+      }
+      if (completed) {
+        setJustCompletedRoundId(selectedRound.id);
+      } else {
+        setJustCompletedRoundId(null);
+        setReopenOverrideReason("");
+        setReopenNeedsOverride(false);
+      }
+    } finally {
+      setCompletionBusy(false);
+    }
+  };
+
   return (
     <div className="simpletab-page">
       <div className="simpletab-header">
@@ -531,9 +623,12 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       />
 
       {selectedRound === undefined ? (
-        <div className="simpletab-alert" role="status">
-          {t("results.noRounds")}
-        </div>
+        <EmptyState
+          message={t("results.noRounds")}
+          actionLabel={onNavigate ? t("common.openSetupButton") : undefined}
+          actionId={openSetupAction.id}
+          onAction={onNavigate ? () => onNavigate("setup") : undefined}
+        />
       ) : (
         <>
           {deadline !== null ? (
@@ -616,7 +711,18 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             </div>
 
             {intakeRows.length === 0 ? (
-              <p className="simpletab-empty">{t("results.noDebates")}</p>
+              <EmptyState
+                message={t("results.noDebates")}
+                actionLabel={
+                  onNavigate ? t("common.goToDrawButton") : undefined
+                }
+                actionId={openDrawPageAction.id}
+                onAction={
+                  onNavigate
+                    ? () => onNavigate("draw", { roundId: selectedRound.id })
+                    : undefined
+                }
+              />
             ) : (
               <div className="simpletab-table-wrap">
                 <table className="simpletab-table">
@@ -1099,6 +1205,142 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               </section>
             ) : null}
           </div>
+
+          {canManageRounds ? (
+            <section
+              className="simpletab-section"
+              aria-labelledby={`${baseId}-complete-h`}
+            >
+              <h2 id={`${baseId}-complete-h`} className="simpletab-subtitle">
+                {t("results.completeSectionTitle")}
+              </h2>
+
+              {selectedRound.cancelled === true ? (
+                <p className="simpletab-hint">{t("results.roundCancelledNote")}</p>
+              ) : selectedRound.completed ||
+                justCompletedRoundId === selectedRound.id ? (
+                <div className="simpletab-form">
+                  <div
+                    className="simpletab-alert simpletab-alert-success"
+                    role="status"
+                  >
+                    {nextRound !== undefined
+                      ? t("results.roundCompleteWithNext", {
+                          round: selectedRound.name,
+                          nextRound: nextRound.name,
+                        })
+                      : t("results.roundComplete", {
+                          round: selectedRound.name,
+                        })}
+                  </div>
+
+                  {reopenWarnings.length > 0 ? (
+                    <div
+                      className="simpletab-alert simpletab-alert-warning"
+                      role="status"
+                    >
+                      <ul className="simpletab-issue-list">
+                        {reopenWarnings.map((warning, idx) => (
+                          <li key={idx}>{warning.message}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+
+                  {completionError !== null ? (
+                    <InlineOpError
+                      error={completionError}
+                      onDismiss={() => setCompletionError(null)}
+                    />
+                  ) : null}
+
+                  {selectedRound.completed &&
+                  (reopenWarnings.length > 0 || reopenNeedsOverride) ? (
+                    <div className="simpletab-field">
+                      <label htmlFor={`${baseId}-reopen-reason`}>
+                        {t("results.reopenOverrideReasonLabel")}
+                      </label>
+                      <input
+                        id={`${baseId}-reopen-reason`}
+                        type="text"
+                        placeholder={t("results.reopenOverrideReasonPlaceholder")}
+                        value={reopenOverrideReason}
+                        onChange={(e) => setReopenOverrideReason(e.target.value)}
+                      />
+                    </div>
+                  ) : null}
+
+                  <div className="simpletab-actions">
+                    {nextRound !== undefined && onNavigate !== undefined ? (
+                      <button
+                        type="button"
+                        className="theia-button"
+                        data-action={openDrawPageAction.id}
+                        onClick={() =>
+                          onNavigate("draw", { roundId: nextRound.id })
+                        }
+                      >
+                        {t("results.goToNextDrawButton", {
+                          nextRound: nextRound.name,
+                        })}
+                      </button>
+                    ) : null}
+                    {selectedRound.completed ? (
+                      <button
+                        type="button"
+                        className="theia-button secondary"
+                        data-action={setRoundCompletionAction.id}
+                        disabled={completionBusy}
+                        onClick={() => {
+                          void handleSetCompletion(false);
+                        }}
+                      >
+                        {t("results.reopenRoundButton")}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : (
+                <div className="simpletab-form">
+                  <div className="simpletab-actions">
+                    <button
+                      type="button"
+                      className="theia-button"
+                      data-action={setRoundCompletionAction.id}
+                      disabled={completionBusy || completionBlockers.length > 0}
+                      onClick={() => {
+                        void handleSetCompletion(true);
+                      }}
+                    >
+                      {t("results.completeRoundButton", {
+                        round: selectedRound.name,
+                      })}
+                    </button>
+                  </div>
+
+                  {completionBlockers.length > 0 ? (
+                    <div>
+                      <div className="simpletab-hint">
+                        {t("results.waitingForLabel")}
+                      </div>
+                      <ul className="simpletab-issue-list">
+                        {completionBlockers.map((blocker, idx) => (
+                          <li key={idx}>{blocker}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+
+                  {completionError !== null ? (
+                    <InlineOpError
+                      error={completionError}
+                      onDismiss={() => setCompletionError(null)}
+                    />
+                  ) : null}
+                </div>
+              )}
+            </section>
+          ) : null}
         </>
       )}
     </div>

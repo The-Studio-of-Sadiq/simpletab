@@ -16,7 +16,10 @@ import {
   type ProjectorControlState,
 } from "@simpletab/host/lib/common/projector-protocol";
 import * as React from "@theia/core/shared/react";
+import { openSetupPageAction } from "../actions/navigation-actions";
 import { t } from "../i18n";
+import type { PageNavigateHandler } from "../workflow/page-navigation";
+import { EmptyState } from "./empty-state";
 import { getDefaultRoundId } from "./round-picker";
 
 export interface ProjectorViewProps {
@@ -24,6 +27,7 @@ export interface ProjectorViewProps {
   control: ProjectorControlState;
   nowMs?: number;
   onToggleFullscreen?: () => void;
+  onNavigate?: PageNavigateHandler;
 }
 
 function ensureDisplayProjection(
@@ -112,6 +116,7 @@ export const ProjectorView: React.FC<ProjectorViewProps> = ({
   control,
   nowMs,
   onToggleFullscreen,
+  onNavigate,
 }) => {
   const safeState = React.useMemo(
     () => ensureDisplayProjection(displayState),
@@ -230,7 +235,12 @@ export const ProjectorView: React.FC<ProjectorViewProps> = ({
           ) : null}
         </header>
         <div className="simpletab-projector-empty">
-          {t("projector.noTournament")}
+          <EmptyState
+            message={t("projector.noTournament")}
+            actionLabel={onNavigate ? t("common.createOrOpenTournament") : undefined}
+            onAction={onNavigate ? () => onNavigate("setup") : undefined}
+            actionId={openSetupPageAction.id}
+          />
         </div>
       </div>
     );
