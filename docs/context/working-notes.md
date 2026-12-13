@@ -37,6 +37,16 @@ Checkpoints per milestone: `npm run bench`, `e2e:demo`, `e2e:collab`, `e2e:cli`,
 - **Close the app before `npm run build -w packages/app`.** A running app holds files open and the build fails.
 - To check a change in the real app, start it with `npx theia start --remote-debugging-port=9333` and drive it over the Chrome DevTools Protocol (evaluate script, capture screenshots). Desktop screenshots are unreliable on this machine.
 - A demo tournament: command palette → "SimpleTab: Create a demo tournament".
+- `npx theia start` returns (exit code 0) while the app keeps running. Check the debugging port before deciding the app has closed; starting it a second time only opens another window in the same app.
+- To record a run: `Page.startScreencast` over the debugging port gives JPEG frames; the ffmpeg that Playwright installs (`%LOCALAPPDATA%\ms-playwright\ffmpeg-*`, VP9 only, piped input) turns them into a WebM. Wait for the loading screen to go before clicking after a reload.
+
+## Known issues
+
+Found on 2026-12-14 while driving a full tournament through the screens. None is fixed yet.
+
+- After the wizard creates a tournament, the Setup page keeps showing "Tournament created" with no "Create another tournament" button until the window is reloaded.
+- The window title keeps the previous folder's name when a tournament is created from the wizard in a window that already has a folder open.
+- Elimination-round ballot summaries on the Results board show "(0)" after each rank, because those ballots carry ranks only.
 
 ## Things that bite
 

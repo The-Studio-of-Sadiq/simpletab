@@ -69,6 +69,7 @@ What was decided, by whom, and why. The author is Golam Kuadir Khan Prince. Deci
 | Brand: the logo (blue slab, violet hexagon, violet rhombus), Inter, navy dark and light themes, tagline "Organize. Tabulate. Preserve." ([docs/brand](../brand/README.md)). | Author supplied the design system | 2026-11-25 |
 | No Workspace Trust dialog. The loading and reload screens show only SimpleTab's branding, never Electron's or Theia's. | Author | 2026-12-09 |
 | Creating a tournament saves every wizard choice **before** opening its folder, because opening a folder reloads the window. | Claude (bug found in the running app) | 2026-12-09 |
+| The first release is an **alpha**, published as a GitHub pre-release. Demo videos are attached to the release as assets, not committed to the repository. | Author (Claude chose the tag name `v0.1.0-alpha.1`) | 2026-12-14 |
 
 ## Open questions (waiting for the author)
 
