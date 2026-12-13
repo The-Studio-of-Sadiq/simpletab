@@ -21,7 +21,7 @@
 - **Runs with no internet.** The host laptop holds the tournament and keeps tabbing when the venue Wi-Fi fails.
 - **Fair and reproducible.** Draws, allocations and standings are deterministic, and every change is recorded in a hash-chained change log that anyone can verify.
 - **Free to run.** Online ballots, the public results site and the permanent archive all fit free tiers (Cloudflare, GitHub Pages).
-- **Built for the tab room.** Colleagues' laptops pair over the local network with a code and six matching words. Live editing from those laptops, each limited to its role, arrives with M5.
+- **Built for the tab room.** Colleagues' laptops pair over the local network with a code and six matching words, and edit live, each limited to its role.
 - **English and Bangla**, with a template for adding more languages.
 
 ## What is in this repository
@@ -39,7 +39,7 @@ The desktop app and the shared tournament logic. The ballots service (`simpletab
 
 ## Status
 
-Milestones M0–M4 are built: the core port, offline tabbing end to end, the git panel, online ballots, and publishing with the permanent GitHub archive. M5 (live collaboration and host takeover) is in progress. See the [design](docs/designs/simpletab.md) for the full plan.
+Milestones M0–M9 are built: the core port, offline tabbing end to end, the git panel, online ballots, publishing with the permanent GitHub archive, live collaboration and host takeover, the terminal and CLI, the file explorer, commands for every action, and curated extensions. The screens follow a guided workflow with a new-tournament wizard. Open registration (M10) and bubble-sheet ballots (M11) are next. Nothing has been tried at a real tournament yet. See [docs/context](docs/context/README.md) for where things stand and the [design](docs/designs/simpletab.md) for the full plan.
 
 ## Development
 
