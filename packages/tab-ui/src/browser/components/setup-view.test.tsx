@@ -5,8 +5,9 @@ import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { ActionResult, ActionRunner } from "../actions/action";
 import { restartSimpleTabAction } from "../actions/extensions-actions";
-import { openTournamentAction } from "../actions/setup-actions";
+import { createTournamentAction, openTournamentAction } from "../actions/setup-actions";
 import { t } from "../i18n";
+import { makeCreatedState } from "../workflow/wizard-test-state";
 import { SetupView } from "./setup-view";
 
 interface RunCall {
@@ -129,5 +130,58 @@ describe("SetupView extensions hosting guard", () => {
     expect(screen.getByRole("button", { name: t("setup.wizard.start") })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: t("setup.wizard.start") }));
     expect(screen.getByRole("heading", { name: t("setup.wizard.stepBasics") })).toBeTruthy();
+  });
+
+  it("calls onCreated after create and closes the wizard when finishing from the created panel", async () => {
+    const run = (async (action: { id: string }) => {
+      if (action.id === createTournamentAction.id) {
+        return {
+          ok: true,
+          result: {
+            dbPath: "/tmp/spring-open/spring-open.simpletab.db",
+            workspaceDir: "/tmp/spring-open",
+            status: { open: true, locks: [] },
+            state: makeCreatedState("bp", "bp").state,
+          },
+        };
+      }
+      return { ok: true, result: { ok: true } };
+    }) as unknown as ActionRunner;
+    const state = {
+      ...makeCreatedState("bp", "bp").state,
+      seq: 1,
+      roleId: "host_owner",
+      permissions: BUILT_IN_ROLES.host_owner.permissions,
+      versions: {},
+    } as unknown as ProjectedState;
+    const onCreated = vi.fn();
+    const onFinishCreate = vi.fn();
+
+    render(
+      <SetupView
+        state={state}
+        status={{ open: true, locks: [] }}
+        run={run}
+        onCreated={onCreated}
+        onFinishCreate={onFinishCreate}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: t("setup.wizard.createAnother") }));
+    fireEvent.change(screen.getByLabelText(t("setup.wizard.nameLabel")), {
+      target: { value: "Spring Open" },
+    });
+    for (let step = 0; step < 7; step += 1) {
+      fireEvent.click(screen.getByRole("button", { name: t("setup.wizard.next") }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: t("setup.wizard.create") }));
+
+    await waitFor(() => expect(screen.getByText(t("setup.wizard.createdTitle"))).toBeTruthy());
+    expect(onCreated).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: t("setup.wizard.addParticipants") }));
+    expect(onFinishCreate).toHaveBeenCalledWith("participants");
+    expect(screen.queryByText(t("setup.wizard.createdTitle"))).toBeNull();
+    expect(screen.getByRole("button", { name: t("setup.wizard.createAnother") })).toBeTruthy();
   });
 });

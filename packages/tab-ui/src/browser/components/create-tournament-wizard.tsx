@@ -54,6 +54,11 @@ export interface CreateTournamentWizardProps {
   onPickDirectory?: () => Promise<string | undefined>;
   onNavigate?: PageNavigateHandler;
   /**
+   * Called once when tournament creation finishes (after follow-up choices are saved),
+   * for both full-success and partial-failure outcomes.
+   */
+  onCreated?: () => void;
+  /**
    * Called by the buttons shown after creating ("Add participants", "Review settings"). When
    * given, the wizard creates the tournament without opening its folder (which reloads the
    * window), so every choice is saved first; this callback then opens the folder and the page.
@@ -181,6 +186,7 @@ export const CreateTournamentWizard: React.FC<CreateTournamentWizardProps> = ({
   run,
   onPickDirectory,
   onNavigate,
+  onCreated,
   onFinished,
   onCancel,
 }) => {
@@ -631,6 +637,7 @@ export const CreateTournamentWizard: React.FC<CreateTournamentWizardProps> = ({
         dbPath: created.dbPath,
         failedChoices,
       });
+      onCreated?.();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (isExtensionsLoadedError(message)) {

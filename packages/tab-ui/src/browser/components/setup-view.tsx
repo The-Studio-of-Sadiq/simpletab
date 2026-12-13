@@ -14,11 +14,13 @@ export interface SetupViewProps {
   onPickDirectory?: () => Promise<string | undefined>;
   onPickDbFile?: () => Promise<string | undefined>;
   onNavigate?: PageNavigateHandler;
+  /** Called once the wizard creates a tournament; see CreateTournamentWizardProps.onCreated. */
+  onCreated?: () => void;
   /** Opens the new tournament's folder, then a page; see CreateTournamentWizardProps.onFinished. */
   onFinishCreate?: (page: "participants" | "settings") => void;
 }
 
-export const SetupView: React.FC<SetupViewProps> = ({ state, status, run, onPickDirectory, onPickDbFile, onNavigate, onFinishCreate }) => {
+export const SetupView: React.FC<SetupViewProps> = ({ state, status, run, onPickDirectory, onPickDbFile, onNavigate, onCreated, onFinishCreate }) => {
   const [wizardOpen, setWizardOpen] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [extensionsRefused, setExtensionsRefused] = React.useState(false);
@@ -65,7 +67,23 @@ export const SetupView: React.FC<SetupViewProps> = ({ state, status, run, onPick
       {state === null && !wizardOpen ? (
         <section className="simpletab-section"><h2 className="simpletab-subtitle">{t("setup.createSectionTitle")}</h2><p className="simpletab-hint">{t("setup.wizard.intro")}</p><button type="button" className="theia-button" data-view-only onClick={() => { setError(null); setWizardOpen(true); }}>{t("setup.wizard.start")}</button></section>
       ) : null}
-      {wizardOpen ? <CreateTournamentWizard run={run} onPickDirectory={onPickDirectory} onNavigate={onNavigate} {...(onFinishCreate !== undefined ? { onFinished: onFinishCreate } : {})} onCancel={() => setWizardOpen(false)} /> : null}
+      {wizardOpen ? (
+        <CreateTournamentWizard
+          run={run}
+          onPickDirectory={onPickDirectory}
+          onNavigate={onNavigate}
+          {...(onCreated !== undefined ? { onCreated } : {})}
+          {...(onFinishCreate !== undefined
+            ? {
+                onFinished: (page) => {
+                  setWizardOpen(false);
+                  onFinishCreate(page);
+                },
+              }
+            : {})}
+          onCancel={() => setWizardOpen(false)}
+        />
+      ) : null}
     </div>
   );
 };

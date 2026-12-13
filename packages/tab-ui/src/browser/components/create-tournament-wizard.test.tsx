@@ -102,4 +102,18 @@ describe("CreateTournamentWizard", () => {
     clickButton(t("setup.wizard.addParticipants"));
     expect(onFinished).toHaveBeenCalledWith("participants");
   });
+
+  it("calls onCreated once after creating a tournament", async () => {
+    const { run } = recordingRunner();
+    const onCreated = vi.fn();
+    render(<CreateTournamentWizard run={run} onCreated={onCreated} onFinished={vi.fn()} />);
+    type(t("setup.wizard.nameLabel"), "Spring Open");
+    for (let step = 0; step < 7; step += 1) {
+      clickButton(t("setup.wizard.next"));
+    }
+
+    clickButton(t("setup.wizard.create"));
+    await waitFor(() => expect(screen.getByText(t("setup.wizard.createdTitle"))).toBeTruthy());
+    expect(onCreated).toHaveBeenCalledTimes(1);
+  });
 });

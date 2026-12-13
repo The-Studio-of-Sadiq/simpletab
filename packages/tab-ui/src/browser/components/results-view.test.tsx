@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
   applyOp,
   defaultRegistry,
@@ -892,5 +892,84 @@ describe("ResultsView", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Go to Draw" }));
     expect(onNavigate).toHaveBeenCalledWith("draw", { roundId: "r1" });
+  });
+
+  it("omits speaker score totals in BP elimination summaries while keeping them in preliminary rounds", () => {
+    const baseState = makeResultsState("bp");
+    const prelimBallot = makeBpBallot({ confirmed: true });
+    const elimBallot = makeBpBallot({
+      id: "ballot-d2-v1",
+      roundId: "r2",
+      debateId: "d2",
+      confirmed: true,
+      speakerScores: {} as OpBallotSubmission["speakerScores"],
+      teamScores: {
+        OG: { side: "OG", teamId: "t1", points: 3, totalSpeakerScore: 0, rank: 1, win: true },
+        OO: { side: "OO", teamId: "t2", points: 2, totalSpeakerScore: 0, rank: 2, win: true },
+        CG: { side: "CG", teamId: "t3", points: 1, totalSpeakerScore: 0, rank: 3, win: false },
+        CO: { side: "CO", teamId: "t4", points: 0, totalSpeakerScore: 0, rank: 4, win: false },
+      } as OpBallotSubmission["teamScores"],
+    });
+    const state = makeResultsState("bp", {
+      tournament: {
+        ...baseState.tournament,
+        preferences: {
+          ...baseState.tournament.preferences,
+          speakersInBallots: "prelim",
+        },
+      },
+      rounds: [
+        baseState.rounds[0],
+        {
+          ...baseState.rounds[0],
+          id: "r2",
+          seq: 2,
+          name: "Grand Final",
+          abbreviation: "GF",
+          stage: "elimination",
+          drawType: "elimination",
+        },
+      ],
+      debates: [
+        { ...baseState.debates[0], resultStatus: "confirmed" },
+        {
+          ...baseState.debates[0],
+          id: "d2",
+          roundId: "r2",
+          roundSeq: 2,
+          resultStatus: "confirmed",
+        },
+      ],
+      ballots: [prelimBallot, elimBallot],
+    });
+
+    const { rerender } = render(
+      <ResultsView
+        state={state}
+        status={EMPTY_STATUS}
+        selectedRoundId="r2"
+        run={runForState(state, vi.fn())}
+      />,
+    );
+    const elimBoard = within(
+      screen.getByRole("table", { name: "Ballot status board for Grand Final" }),
+    );
+    expect(elimBoard.getByText("OG: #1 · OO: #2 · CG: #3 · CO: #4")).toBeTruthy();
+    expect(elimBoard.queryByText(/\(0\)/)).toBeNull();
+
+    rerender(
+      <ResultsView
+        state={state}
+        status={EMPTY_STATUS}
+        selectedRoundId="r1"
+        run={runForState(state, vi.fn())}
+      />,
+    );
+    const prelimBoard = within(
+      screen.getByRole("table", { name: "Ballot status board for Round 1" }),
+    );
+    expect(
+      prelimBoard.getByText("OG: #1 (155) · OO: #2 (151) · CG: #3 (147) · CO: #4 (143)"),
+    ).toBeTruthy();
   });
 });

@@ -22,6 +22,10 @@ export class SetupWidget extends ReactWidget {
 
   private readonly run: ActionRunner;
 
+  private wizardCompleted = false;
+
+  private viewKey = 0;
+
   constructor(
     @inject(TournamentStore) private readonly store: TournamentStore,
     @inject(CommandService) commands: CommandService,
@@ -43,6 +47,15 @@ export class SetupWidget extends ReactWidget {
   protected override onActivateRequest(msg: Message): void {
     super.onActivateRequest(msg);
     this.node.focus();
+  }
+
+  protected override onAfterHide(msg: Message): void {
+    super.onAfterHide(msg);
+    if (this.wizardCompleted) {
+      this.wizardCompleted = false;
+      this.viewKey += 1;
+      this.update();
+    }
   }
 
   @postConstruct()
@@ -123,10 +136,15 @@ export class SetupWidget extends ReactWidget {
           />
         ) : null}
       <SetupView
+        key={this.viewKey}
         state={snapshot.state}
         status={snapshot.status}
         run={this.run}
         onNavigate={(page, opts) => { void this.navigator?.openPage(page, opts); }}
+        onCreated={() => {
+          this.wizardCompleted = true;
+          this.navigator?.markTournamentWorkspaceOwed();
+        }}
         onFinishCreate={(page) => { void this.navigator?.openTournamentThenPage(page); }}
         onPickDirectory={
           this.fileDialogService ? () => this.pickDirectory() : undefined

@@ -8,6 +8,7 @@ import { checkRoundReopen } from "@simpletab/core/features/tournament/applicatio
 import {
   debateBallotRules,
   diffBallots,
+  usesSpeakerScores,
   type BallotDifference,
 } from "@simpletab/core/lib/ballots/result";
 import { isTwoTeamFormat } from "@simpletab/core/lib/debateSides";
@@ -112,6 +113,17 @@ function summarizeBallotScores(
 ): string {
   const twoTeam = isTwoTeamFormat(state.tournament.format);
   const prefs = state.tournament.preferences;
+  const debate = state.debates.find((d) => d.id === ballot.debateId);
+  const round =
+    debate !== undefined
+      ? state.rounds.find((r) => r.id === debate.roundId)
+      : undefined;
+  const scored =
+    debate === undefined || round === undefined
+      ? true
+      : usesSpeakerScores(
+          debateBallotRules(state.tournament, round, debate, state.rounds),
+        );
   return Object.entries(ballot.teamScores ?? {})
     .filter(([, entry]) => Boolean(entry))
     .map(([side, entry]) => {
@@ -121,9 +133,15 @@ function summarizeBallotScores(
         twoTeam ? "full" : "abbr",
       );
       if (state.tournament.format === "bp") {
-        return `${label}: #${entry.rank ?? "?"} (${entry.totalSpeakerScore})`;
+        const rank = `#${entry.rank ?? "?"}`;
+        return scored
+          ? `${label}: ${rank} (${entry.totalSpeakerScore})`
+          : `${label}: ${rank}`;
       }
-      return `${label}: ${entry.win ? t("results.winShort") : t("results.lossShort")} (${entry.totalSpeakerScore})`;
+      const outcome = entry.win ? t("results.winShort") : t("results.lossShort");
+      return scored
+        ? `${label}: ${outcome} (${entry.totalSpeakerScore})`
+        : `${label}: ${outcome}`;
     })
     .join(" · ");
 }

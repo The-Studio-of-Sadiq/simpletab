@@ -102,15 +102,32 @@ export function pageFromWidgetId(
 
 @injectable()
 export class PageNavigator {
+  private workspaceOwed = false;
+
   constructor(
     @inject(TournamentStore) private readonly store: TournamentStore,
     @inject(CommandService) private readonly commandService: CommandService,
   ) {}
 
+  /**
+   * The wizard created a tournament without opening its folder (that reloads the window, so it
+   * waits until the wizard's saves are done). The next page opened, other than Setup, opens the
+   * folder first, so leaving the "Tournament created" panel through the menu behaves like its
+   * own buttons.
+   */
+  markTournamentWorkspaceOwed(): void {
+    this.workspaceOwed = true;
+  }
+
   async openPage(
     page: SimpleTabPage,
     opts?: OpenPageOptions,
   ): Promise<void> {
+    if (this.workspaceOwed && page !== "setup") {
+      this.workspaceOwed = false;
+      writePendingPage(page);
+      await this.store.openCurrentTournamentWorkspace();
+    }
     if (opts?.roundId !== undefined && opts.roundId.length > 0) {
       this.store.setSelectedRoundId(opts.roundId);
     }
@@ -125,6 +142,7 @@ export class PageNavigator {
    * (`openPendingPage`, called at start-up).
    */
   async openTournamentThenPage(page: SimpleTabPage): Promise<void> {
+    this.workspaceOwed = false;
     writePendingPage(page);
     await this.store.openCurrentTournamentWorkspace();
     await this.openPage(page);
@@ -145,9 +163,19 @@ function isSimpleTabPage(value: string): value is SimpleTabPage {
   return Object.prototype.hasOwnProperty.call(PAGE_COMMANDS, value);
 }
 
+const PENDING_PAGE_AT_KEY = "simpletab.pendingPageAt";
+
+/**
+ * A remembered page is only for the reload that opening the folder causes. When no reload
+ * follows (the folder was already open, or it could not be opened), the entry must not
+ * reopen that page on some later, unrelated reload.
+ */
+export const PENDING_PAGE_MAX_AGE_MS = 60_000;
+
 function writePendingPage(page: SimpleTabPage): void {
   try {
     window.sessionStorage.setItem(PENDING_PAGE_KEY, page);
+    window.sessionStorage.setItem(PENDING_PAGE_AT_KEY, String(Date.now()));
   } catch {
     // Storage can be unavailable; the page then simply is not reopened after a reload.
   }
@@ -156,7 +184,13 @@ function writePendingPage(page: SimpleTabPage): void {
 function takePendingPage(): SimpleTabPage | null {
   try {
     const value = window.sessionStorage.getItem(PENDING_PAGE_KEY);
+    const writtenAt = Number(window.sessionStorage.getItem(PENDING_PAGE_AT_KEY));
     window.sessionStorage.removeItem(PENDING_PAGE_KEY);
+    window.sessionStorage.removeItem(PENDING_PAGE_AT_KEY);
+    const age = Date.now() - writtenAt;
+    if (!Number.isFinite(age) || age < 0 || age > PENDING_PAGE_MAX_AGE_MS) {
+      return null;
+    }
     return value !== null && isSimpleTabPage(value) ? value : null;
   } catch {
     return null;
