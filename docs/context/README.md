@@ -36,11 +36,11 @@ Progress is also tracked on the organisation's GitHub Project 9 (one card per mi
 | **M10 open registration** | Not started. Next in the plan. |
 | **M11 bubble-sheet (OMR) ballots** | Not started |
 
-At e05ea63: 267 test files, 2,115 tests pass (1 skipped); lint, the translation check and both builds pass.
+With the fixes of 2026-12-14: 267 test files, 2,123 tests pass (1 skipped); lint, the translation check and both builds pass.
 
 **First release:** [v0.1.0-alpha.1](https://github.com/The-Studio-of-Sadiq/simpletab/releases/tag/v0.1.0-alpha.1), a GitHub pre-release on 2026-12-14 at commit 5363e2d. It has the source and a demo video only: no installer, and the `package.json` versions are still 0.0.0.
 
-On 2026-12-14 a complete 16-team BP tournament (wizard, CSV import, three rounds, break, semifinals, grand final, final tab, full integrity check) was driven through the screens of the running app on one laptop, with made-up data. The recording is attached to the release. Three small issues it found are in [working-notes.md](working-notes.md#known-issues).
+On 2026-12-14 a complete 16-team BP tournament (wizard, CSV import, three rounds, break, semifinals, grand final, final tab, full integrity check) was driven through the screens of the running app on one laptop, with made-up data. The recording is attached to the release. The three small issues it found were fixed the same day, after the alpha tag ([working-notes.md](working-notes.md#known-issues)).
 
 The largest gap is not code: **nothing has been tried with real accounts, two real laptops, or a real tournament.** The list is in [working-notes.md](working-notes.md#not-yet-tried-for-real).
 
@@ -63,7 +63,7 @@ The menu follows the order of a tournament:
 
 ## Likely next steps
 
-1. Try the alpha for real: two laptops, a Cloudflare account, a GitHub archive repository, a rehearsal tournament. Fix the three known issues from the recorded run. Build and try a Windows installer for the next pre-release.
+1. Try the alpha for real: two laptops, a Cloudflare account, a GitHub archive repository, a rehearsal tournament. Build and try a Windows installer for the next pre-release.
 2. M10 open registration (`simpletab-ballots` and the host).
 3. Publish `@simpletab/core` to npm so `simpletab-ballots` stops depending on it by file path.
 4. Apply the brand to the public site and the phone web app.

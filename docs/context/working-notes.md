@@ -42,11 +42,12 @@ Checkpoints per milestone: `npm run bench`, `e2e:demo`, `e2e:collab`, `e2e:cli`,
 
 ## Known issues
 
-Found on 2026-12-14 while driving a full tournament through the screens. None is fixed yet.
+None open. The three found on 2026-12-14 while driving a full tournament through the screens were fixed the same day, after the `v0.1.0-alpha.1` tag (so the alpha still has them):
 
-- After the wizard creates a tournament, the Setup page keeps showing "Tournament created" with no "Create another tournament" button until the window is reloaded.
-- The window title keeps the previous folder's name when a tournament is created from the wizard in a window that already has a folder open.
-- Elimination-round ballot summaries on the Results board show "(0)" after each rank, because those ballots carry ranks only.
+- Leaving the wizard's "Tournament created" panel through the menu, instead of its two buttons, never opened the tournament's folder (stale window title, explorer and git panel) and left Setup stuck on that panel. Now the wizard reports that it finished (`onCreated`), `PageNavigator.markTournamentWorkspaceOwed()` makes the next page opened (other than Setup) open the folder first, and the Setup page resets once it is hidden.
+- Elimination-round ballot summaries on the Results board showed "(0)" after each rank. Totals are now left out for debates that do not use speaker scores.
+
+A remembered page (`simpletab.pendingPage` in session storage) is now ignored when it is more than 60 seconds old, so a folder that was already open cannot cause a jump to that page on a later reload.
 
 ## Things that bite
 
