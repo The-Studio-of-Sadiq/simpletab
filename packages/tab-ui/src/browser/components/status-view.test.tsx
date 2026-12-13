@@ -13,7 +13,7 @@ import {
   runFullCheckAction,
 } from "../actions/status-actions";
 import { t } from "../i18n";
-import { formatStatusBarText, StatusView } from "./status-view";
+import { describeDevices, formatStatusBarText, StatusView } from "./status-view";
 
 interface RunCall {
   id: string;
@@ -269,7 +269,7 @@ describe("StatusView & formatStatusBarText", () => {
     expect(screen.getByText("Verified (OK)")).toBeTruthy();
     expect(screen.getByText("Not run yet")).toBeTruthy();
     expect(screen.getByText("2")).toBeTruthy();
-    expect(screen.getByText("None (live collaboration arrives in M5)")).toBeTruthy();
+    expect(screen.getByText("None connected. Pair a laptop from the Devices page.")).toBeTruthy();
     expect(screen.getAllByText("Not checked — offline")).toHaveLength(2);
     expect(screen.getAllByText("Never")).toHaveLength(3);
     expect(screen.getByText("Paused: Online service arrives in M3")).toBeTruthy();
@@ -441,5 +441,21 @@ describe("StatusView & formatStatusBarText", () => {
     expect(
       screen.getByText("Paused: This host is behind another host (HOST_STALE)"),
     ).toBeTruthy();
+  });
+});
+
+describe("describeDevices", () => {
+  it("lists connected staff laptops, or this laptop's host on a device", () => {
+    expect(describeDevices({ open: true, locks: [] })).toBe(t("status.devicesNone"));
+    expect(
+      describeDevices({
+        open: true,
+        locks: [],
+        presence: [
+          { deviceId: "host", name: "Host", roleId: "host_owner", since: "2026-12-09T00:00:00.000Z" },
+          { deviceId: "d1", name: "Rafi", roleId: "tab_staff", since: "2026-12-09T00:00:00.000Z" },
+        ],
+      }),
+    ).toBe(t("status.devicesConnected", { count: 1, names: "Rafi" }));
   });
 });

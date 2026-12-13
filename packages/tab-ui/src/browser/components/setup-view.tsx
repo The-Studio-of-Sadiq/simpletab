@@ -52,7 +52,7 @@ export const SetupView: React.FC<SetupViewProps> = ({ state, status, run, onPick
         <div className="simpletab-alert simpletab-alert-warning" role="alert"><span>{t("extensions.hostWarning")}</span>{" "}<button type="button" className="theia-button secondary" data-action={restartSimpleTabAction.id} onClick={() => { void run(restartSimpleTabAction, {}); }}>{t("extensions.restart")}</button></div>
       ) : null}
       {error !== null ? <div className="simpletab-alert simpletab-alert-error" role="alert"><span>{error}</span>{extensionsRefused ? <button type="button" className="theia-button secondary" data-action={restartSimpleTabAction.id} onClick={() => { void run(restartSimpleTabAction, {}); }}>{t("extensions.restart")}</button> : null}</div> : null}
-      {state !== null ? (
+      {state !== null && !wizardOpen ? (
         <section className="simpletab-section" aria-labelledby="setup-current-heading">
           <h2 id="setup-current-heading" className="simpletab-subtitle">{state.tournament.name}</h2>
           <p>{t("setup.wizard.tournamentSummary", { format: state.tournament.format.toUpperCase(), rounds, folder })}</p>

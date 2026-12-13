@@ -34,6 +34,8 @@
   "status.queuedOps": "",
   "status.devices": "",
   "status.devicesNone": "",
+  "status.devicesConnected": "",
+  "status.devicesThisIsDevice": "",
   "status.clockSkew": "",
   "status.clockSkewOffline": "",
   "status.clockSkewValue": "",

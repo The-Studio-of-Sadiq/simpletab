@@ -156,7 +156,7 @@ describe("OnlineView", () => {
       expect(portalCheckbox.checked).toBe(true);
     });
 
-    fireEvent.change(screen.getByLabelText("Ballot collection"), {
+    fireEvent.change(screen.getByLabelText("How adjudicators send ballots"), {
       target: { value: "qr_only" },
     });
     await waitFor(() => {

@@ -276,7 +276,7 @@ export const OnlineView: React.FC<OnlineViewProps> = ({
 
             <div className="simpletab-field">
               <label htmlFor={`${baseId}-ballot-collection`}>
-                {t("credentials.ballotCollectionLabel")}
+                {t("online.ballotCollectionModeLabel")}
               </label>
               <select
                 id={`${baseId}-ballot-collection`}

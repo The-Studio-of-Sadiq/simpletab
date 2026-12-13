@@ -2,5 +2,6 @@
   "online.widgetLabel": "Online",
   "online.title": "Online",
   "online.addonsLegend": "Online add-ons",
-  "online.ballotsLegend": "Ballot collection"
+  "online.ballotsLegend": "Ballot collection",
+  "online.ballotCollectionModeLabel": "How adjudicators send ballots"
 }

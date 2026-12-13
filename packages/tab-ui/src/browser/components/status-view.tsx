@@ -17,6 +17,24 @@ import { t } from "../i18n";
 import { defaultTournamentTimeZone, formatDeadlineDateTime } from "../lib/deadline";
 import { getDefaultRoundId } from "./round-picker";
 
+/** The "Staff devices" line: this laptop's host, or the staff laptops connected to this host. */
+export function describeDevices(status: HostStatus): string {
+  if (status.device !== undefined) {
+    return t("status.devicesThisIsDevice", {
+      host: status.device.hostAddress,
+      role: status.device.roleName,
+    });
+  }
+  const others = (status.presence ?? []).filter((entry) => entry.deviceId !== "host");
+  if (others.length === 0) {
+    return t("status.devicesNone");
+  }
+  return t("status.devicesConnected", {
+    count: others.length,
+    names: others.map((entry) => entry.name).join(", "),
+  });
+}
+
 export interface StatusViewProps {
   status: HostStatus;
   state: ProjectedState | null;
@@ -432,7 +450,7 @@ export const StatusView: React.FC<StatusViewProps> = ({
         </div>
 
         <div className="simpletab-status-label">{t("status.devices")}</div>
-        <div className="simpletab-status-value">{t("status.devicesNone")}</div>
+        <div className="simpletab-status-value">{describeDevices(status)}</div>
 
         {status.extensionsLoaded !== undefined && status.extensionsLoaded.length > 0 ? (
           <>
