@@ -25,6 +25,7 @@ Progress is also tracked on the organisation's GitHub Project 9 (one card per mi
 5. [simpletab.md](../designs/simpletab.md): the approved design (about 1,600 lines; read the sections you need). Its Status line lists every amendment.
 6. [working-notes.md](working-notes.md): how to build, check and drive the app, and what bites.
 7. [history.md](history.md): what was built when, with commits.
+8. [feature-parity.md](feature-parity.md): what SimpleTab has, lacks and leaves out on purpose, compared with Tabbycat and CrabbyTab (2026-12-14; mostly unverified leads).
 
 ## Where things stand
 
