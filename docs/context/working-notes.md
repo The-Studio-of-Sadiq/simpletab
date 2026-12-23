@@ -40,9 +40,26 @@ Checkpoints per milestone: `npm run bench`, `e2e:demo`, `e2e:collab`, `e2e:cli`,
 - `npx theia start` returns (exit code 0) while the app keeps running. Check the debugging port before deciding the app has closed; starting it a second time only opens another window in the same app.
 - To record a run: `Page.startScreencast` over the debugging port gives JPEG frames; the ffmpeg that Playwright installs (`%LOCALAPPDATA%\ms-playwright\ffmpeg-*`, VP9 only, piped input) turns them into a WebM. Wait for the loading screen to go before clicking after a reload.
 
+## Building the Windows installer
+
+`npm run dist:win -w packages/app` builds the app in production mode and writes `packages/app/dist/SimpleTab-Setup-<version>.exe` (git-ignored). It never publishes. The version comes from `packages/app/package.json`.
+
+- `electron-builder.yml` leaves out `node_modules` except better-sqlite3. **Any new file or package the app reads at run time must be added to `files` there**, or it works from source and fails once installed.
+- The installer is unsigned, so Windows SmartScreen is likely to warn. It installs per user, by default in `%LOCALAPPDATA%\Programs\SimpleTab`.
+- `SIMPLETAB_SMOKE=1` works on the installed app too, and `--remote-debugging-port=9333` lets it be driven like the development build.
+- The installed app and the development build share settings and saved credentials (`%APPDATA%\@simpletab\app`). Uninstalling leaves that folder and all tournament folders.
+- Not built yet: automatic updates and the release workflow (design rows 35 and 42), and the CLI is not in the installer.
+
 ## Known issues
 
-None open. The three found on 2026-12-14 while driving a full tournament through the screens were fixed the same day, after the `v0.1.0-alpha.1` tag (so the alpha still has them):
+Open, found on 2026-12-23 while testing the installed app (neither comes from packaging, neither is fixed):
+
+- **After a restart the app reopens the tournament's folder but not the tournament.** The menu says "No tournament open" until the user picks the file through Setup, "Open existing tournament…".
+- **The projector never shows a released draw when the tournament's public draw setting is off**, as the WUDC preset sets it (`publicDrawMode: "off"`). It says "Draw not yet released." even after "Public draw" is released. The filter is `isDrawReleasedForRound` in `packages/core/src/projection/project.ts`. Whether the projector should follow that setting is for the author to decide.
+
+Also worth knowing: after quitting, recent changes can still sit in `<slug>.simpletab.db-wal`. Copy the whole tournament folder, never the `.db` file alone.
+
+The three found on 2026-12-14 while driving a full tournament through the screens were fixed the same day, after the `v0.1.0-alpha.1` tag (so the alpha still has them):
 
 - Leaving the wizard's "Tournament created" panel through the menu, instead of its two buttons, never opened the tournament's folder (stale window title, explorer and git panel) and left Setup stuck on that panel. Now the wizard reports that it finished (`onCreated`), `PageNavigator.markTournamentWorkspaceOwed()` makes the next page opened (other than Setup) open the folder first, and the Setup page resets once it is hidden.
 - Elimination-round ballot summaries on the Results board showed "(0)" after each rank. Totals are now left out for debates that do not use speaker scores.
@@ -70,6 +87,6 @@ Everything below passes automated tests only. None has been run with real accoun
 - Two real laptops pairing over a venue network; promotion after a real host failure.
 - The webcam QR scanner on real hardware.
 - An AI agent on a real staff laptop; a click-through of the Proposals page.
-- The Windows installer has not been built and tried; the CLI is not in it yet.
+- The Windows installer on a second machine. It was built, installed, driven and uninstalled on the development laptop only (2026-12-23).
 
 Waiting for the author: sign-off of [M2.md](../checks/M2.md) and [M7.md](../checks/M7.md); a native speaker's read of the Bangla strings; the final curated extension list.

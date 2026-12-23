@@ -1,4 +1,4 @@
-﻿# History
+# History
 
 A condensed record of the working sessions between the author and Claude that produced SimpleTab. Commit hashes are on `main` of this repository unless another repository is named. Parts of the code were written by other AI coding agents under Claude's direction; Claude reviewed every piece before it was committed.
 
@@ -34,6 +34,7 @@ Work on CrabbyTab (Next.js + Firebase) to cut Firestore reads: the tournament li
 | Recorded full run | 12-14 | A 16-team BP tournament driven through the running app's screens from the wizard to the final tab (3 prelims, top-8 break, semifinals, grand final); the full replay check passed. Recorded as a 6-minute video. No code changed. Found three small UI issues (see working notes). | none |
 | **v0.1.0-alpha.1** | 12-14 | First release: a GitHub pre-release with the source and the recorded run's video as a release asset. No installer. | tag on 5363e2d |
 | Fixes after the alpha | 12-14 | The three issues from the recorded run: the tournament folder now opens when the "Tournament created" panel is left through the menu, Setup resets afterwards, and elimination ballot summaries no longer show "(0)". Checked in the running app. | 6c25a32 |
+| Windows installer | 12-23 | `npm run dist:win` builds an unsigned NSIS installer (0.1.0-alpha.2). The packaging config had left out better-sqlite3, the git plugins and the public-site files. Installed, driven through a full tournament and uninstalled on the development laptop. Published as the pre-release v0.1.0-alpha.2. | 110c059 |
 
 Check records for each milestone are in [docs/checks](../checks).
 

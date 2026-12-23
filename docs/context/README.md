@@ -43,6 +43,8 @@ With the fixes of 2026-12-14: 267 test files, 2,123 tests pass (1 skipped); lint
 
 On 2026-12-14 a complete 16-team BP tournament (wizard, CSV import, three rounds, break, semifinals, grand final, final tab, full integrity check) was driven through the screens of the running app on one laptop, with made-up data. The recording is attached to the release. The three small issues it found were fixed the same day, after the alpha tag ([working-notes.md](working-notes.md#known-issues)).
 
+**Second release:** [v0.1.0-alpha.2](https://github.com/The-Studio-of-Sadiq/simpletab/releases/tag/v0.1.0-alpha.2), a pre-release on 2026-12-23 with the first Windows installer (143 MB, unsigned). It was tested on the development laptop: install, a full 16-team tournament in the installed app, projector, terminal, git plugin, uninstall. How to build it, and two issues the test found, are in [working-notes.md](working-notes.md#building-the-windows-installer).
+
 The largest gap is not code: **nothing has been tried with real accounts, two real laptops, or a real tournament.** The list is in [working-notes.md](working-notes.md#not-yet-tried-for-real).
 
 ## How the app is organised for the user (amendment 8)
@@ -64,7 +66,7 @@ The menu follows the order of a tournament:
 
 ## Likely next steps
 
-1. Try the alpha for real: two laptops, a Cloudflare account, a GitHub archive repository, a rehearsal tournament. Build and try a Windows installer for the next pre-release.
+1. Try the alpha for real: two laptops, a Cloudflare account, a GitHub archive repository, a rehearsal tournament. Try the Windows installer on a second machine.
 2. M10 open registration (`simpletab-ballots` and the host).
 3. Publish `@simpletab/core` to npm so `simpletab-ballots` stops depending on it by file path.
 4. Apply the brand to the public site and the phone web app.
