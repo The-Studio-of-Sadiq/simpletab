@@ -1,7 +1,9 @@
 {
   "name": "@simpletab/app",
-  "version": "0.0.0",
+  "version": "0.1.0-alpha.2",
   "private": true,
+  "description": "Offline-first debate tabulation",
+  "author": "SimpleTab Contributors",
   "license": "AGPL-3.0-or-later",
   "main": "lib/backend/electron-main.js",
   "scripts": {
@@ -10,6 +12,7 @@
     "download:plugins": "theia download:plugins --rate-limit 15 --parallel false",
     "build": "node scripts/ensure-plugins.mjs && theia build --mode development",
     "start": "theia start",
+    "dist:win": "npm run prebuild && node scripts/ensure-plugins.mjs && theia build --mode production && electron-builder --win --x64 --publish never",
     "rebuild": "theia rebuild:electron --modules native-keymap drivelist keytar better-sqlite3",
     "rebuild:node": "theia rebuild:browser --modules native-keymap drivelist keytar better-sqlite3"
   },
@@ -33,7 +36,8 @@
   "devDependencies": {
     "@electron/rebuild": "4.2.1",
     "@theia/cli": "1.77.0",
-    "electron": "44.9.1"
+    "electron": "44.9.1",
+    "electron-builder": "26.18.0"
   },
   "theia": {
     "target": "electron",

@@ -3,22 +3,38 @@ productName: SimpleTab
 copyright: SimpleTab Contributors
 directories:
   output: dist
+# The app is bundled into lib/, so node_modules is left out except better-sqlite3, the one package
+# loaded at run time. Everything resolved from THEIA_APP_PROJECT_PATH must be listed here.
 files:
   - lib/**
+  - "!**/*.map"
   - package.json
+  - plugins/**
   - resources/icons/**
+  - resources/public-site/**
   - resources/splash/**
-asar: true
-asarUnpack:
-  - "**/*.node"
+  - "!node_modules/**"
+  - node_modules/better-sqlite3/package.json
+  - node_modules/better-sqlite3/LICENSE
+  - node_modules/better-sqlite3/lib/**
+  - node_modules/better-sqlite3/prebuilds/win32-${arch}.node
+# Not packed: the backend, worker threads, plugin host and terminal run as separate processes that
+# read these files from disk, and git runs scripts from the plugins folder.
+asar: false
+# better-sqlite3 ships a prebuilt Node-API binary; the other native parts are already in lib/.
+npmRebuild: false
 icon: resources/icons/icon-512.png
 win:
   target:
-    - nsis
-  sign: null
+    - target: nsis
+      arch:
+        - x64
   forceCodeSigning: false
 nsis:
+  artifactName: SimpleTab-Setup-${version}.${ext}
   oneClick: false
   allowToChangeInstallationDirectory: true
 publish:
   provider: github
+  owner: The-Studio-of-Sadiq
+  repo: simpletab
