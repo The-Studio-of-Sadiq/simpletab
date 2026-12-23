@@ -8,7 +8,10 @@ import {
 } from "@simpletab/host/lib/common/host-protocol";
 import * as React from "react";
 import type { ActionRunner } from "../actions/action";
-import { openCredentialsPageAction } from "../actions/navigation-actions";
+import {
+  openCredentialsPageAction,
+  openOnlinePageAction,
+} from "../actions/navigation-actions";
 import { runnerFor } from "../actions/test-context";
 import { LinksView } from "./links-view";
 
@@ -96,7 +99,11 @@ function makeLinksState(
   };
 }
 
-function makeStatus(cdnHost?: string): HostStatus {
+function makeStatus(
+  cdnHost?: string,
+  ballotsOrigin?: string,
+  ballotCollection: "online" | "online_qr" | "qr_only" = "online",
+): HostStatus {
   return {
     open: true,
     slug: "links-test",
@@ -106,7 +113,9 @@ function makeStatus(cdnHost?: string): HostStatus {
     locks: [],
     onlineSettings: {
       ...DEFAULT_ONLINE_SETTINGS,
+      ballotCollection,
       ...(cdnHost !== undefined ? { cdnHost } : {}),
+      ...(ballotsOrigin !== undefined ? { ballotsOrigin } : {}),
     },
   };
 }
@@ -173,7 +182,7 @@ describe("LinksView", () => {
       return (
         <LinksView
           state={state}
-          status={makeStatus("wudc2027.pages.dev")}
+          status={makeStatus("wudc2027.pages.dev", "https://ballots.example.org")}
           run={runnerFor({ state: () => state, submit: handleSubmit })}
         />
       );
@@ -199,10 +208,74 @@ describe("LinksView", () => {
       "Alice Smith",
       "Bob Jones",
     ]);
-    expect(screen.getByText(/https:\/\/ballots\.simpletab\.app\/t\/links-test#wudc2027\.pages\.dev~a/)).toBeTruthy();
+    expect(screen.getByText(/https:\/\/ballots\.example\.org\/t\/links-test#wudc2027\.pages\.dev~a/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Printable QR slips" }));
     expect(container.querySelectorAll("svg.simpletab-qr-svg")).toHaveLength(4);
     expect(container.querySelectorAll("svg.simpletab-qr-svg path").length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("warns and blocks link generation when ballot service address is missing in online mode", () => {
+    const run = vi.fn(async () => ({ ok: true as const }));
+    render(
+      <LinksView
+        state={makeLinksState()}
+        status={makeStatus("wudc2027.pages.dev", undefined, "online")}
+        run={run as unknown as ActionRunner}
+      />,
+    );
+
+    expect(
+      screen.getByText(/Set a Ballot service address in Online settings/i),
+    ).toBeTruthy();
+    const generateBtn = screen.getByRole("button", {
+      name: "Generate private links",
+    }) as HTMLButtonElement;
+    expect(generateBtn.disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Online settings" }));
+    expect(run).toHaveBeenCalledWith(openOnlinePageAction, {});
+  });
+
+  it("keeps QR-only usable without a ballot service by generating participant link secrets", async () => {
+    const capturedPayloads: Array<{
+      scope: string;
+      force: boolean;
+      links: Array<{ lookupId: string; entityId: string; secret: string }>;
+    }> = [];
+
+    const Harness: React.FC = () => {
+      const [state, setState] = React.useState(() => makeLinksState());
+      const handleSubmit = async (op: { type: string; payload: unknown }): Promise<SubmitResult> => {
+        if (op.type === "private_urls.regenerate") {
+          const payload = op.payload as (typeof capturedPayloads)[number];
+          capturedPayloads.push(payload);
+          setState((prev) => ({ ...prev, links: payload.links }));
+        }
+        return { ok: true, seq: 9, writes: [], committedPayload: null };
+      };
+      const qrStatus = makeStatus(undefined, undefined, "qr_only");
+      return (
+        <LinksView
+          state={state}
+          status={qrStatus}
+          run={runnerFor({ state: () => state, status: qrStatus, submit: handleSubmit })}
+        />
+      );
+    };
+
+    render(<Harness />);
+    expect(screen.getByText(/In QR-only mode, participant link secrets can be generated without a ballot service/i)).toBeTruthy();
+
+    const generateBtn = screen.getByRole("button", {
+      name: "Generate private links",
+    }) as HTMLButtonElement;
+    expect(generateBtn.disabled).toBe(false);
+    fireEvent.click(generateBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText("4 participant link key(s) generated for QR ballot verification.")).toBeTruthy();
+    });
+    expect(capturedPayloads[0]?.links).toHaveLength(4);
   });
 });

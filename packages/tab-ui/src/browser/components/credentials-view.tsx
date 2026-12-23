@@ -15,6 +15,7 @@ import {
   credentialDescription,
   credentialLabel,
   EMPTY_SMTP_FORM,
+  requestServiceKeyAction,
   serializeSecret,
   setCredentialSecretAction,
   testCredentialSecretAction,
@@ -80,6 +81,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
   onNavigate,
 }) => {
   const baseId = React.useId();
+  const requestContactRef = React.useRef<HTMLInputElement | null>(null);
   const canManage =
     state === null || stateHasPermission(state, "credentials.manage");
 
@@ -89,6 +91,9 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
   const [tokenInput, setTokenInput] = React.useState("");
   const [smtpForm, setSmtpForm] = React.useState<SmtpFormValues>(EMPTY_SMTP_FORM);
   const [busyName, setBusyName] = React.useState<CredentialName | null>(null);
+  const [requestContact, setRequestContact] = React.useState("");
+  const [requestNote, setRequestNote] = React.useState("");
+  const [requestingKey, setRequestingKey] = React.useState(false);
   const [feedbackMessage, setFeedbackMessage] = React.useState<string | null>(
     null,
   );
@@ -227,6 +232,40 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
     }
   };
 
+  const handleRequestKey = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+    const contact = requestContact.trim();
+    if (contact.length === 0) {
+      setErrorMessage(t("credentials.requestKeyContactRequired"));
+      return;
+    }
+    setRequestingKey(true);
+    try {
+      const note = requestNote.trim();
+      const result = await run(requestServiceKeyAction, {
+        contact,
+        ...(note.length > 0 ? { note } : {}),
+      });
+      if (!result.ok) {
+        reportFailure(result);
+        return;
+      }
+      setRequestContact("");
+      setRequestNote("");
+      setFeedbackMessage(
+        result.requestedAt
+          ? t("credentials.requestKeySentAt", { since: result.requestedAt })
+          : t("credentials.requestKeySent"),
+      );
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setRequestingKey(false);
+    }
+  };
+
   const keyEntry = entryMap.get("tournamentKey");
   const cdnEntry = entryMap.get("cdnToken");
   const smtpEntry = entryMap.get("smtp");
@@ -347,6 +386,88 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                         </div>
                       </td>
                     </tr>
+                    {name === "tournamentKey" ? (
+                      <tr>
+                        <td colSpan={4}>
+                          <form
+                            className="simpletab-form"
+                            aria-labelledby={`${baseId}-request-key-h`}
+                            onSubmit={(e) => {
+                              void handleRequestKey(e);
+                            }}
+                          >
+                            <div className="simpletab-field">
+                              <strong id={`${baseId}-request-key-h`}>
+                                {t("credentials.requestKeyHeading")}
+                              </strong>
+                              <p className="simpletab-hint">
+                                {t("credentials.requestKeyHint")}
+                              </p>
+                              {onlineSettings.keyRequestedAt ? (
+                                <p className="simpletab-hint">
+                                  {t("credentials.requestKeyTimestamp", {
+                                    since: onlineSettings.keyRequestedAt,
+                                  })}
+                                </p>
+                              ) : null}
+                            </div>
+                            <div className="simpletab-form-grid">
+                              <div className="simpletab-field">
+                                <label htmlFor={`${baseId}-request-contact`}>
+                                  {t("credentials.requestKeyContactLabel")}
+                                </label>
+                                <input
+                                  ref={requestContactRef}
+                                  id={`${baseId}-request-contact`}
+                                  name="contact"
+                                  type="text"
+                                  autoComplete="email"
+                                  spellCheck={false}
+                                  value={requestContact}
+                                  placeholder={t(
+                                    "credentials.requestKeyContactPlaceholder",
+                                  )}
+                                  disabled={!status.open || requestingKey}
+                                  onChange={(e) => {
+                                    setRequestContact(e.target.value);
+                                  }}
+                                />
+                              </div>
+                              <div className="simpletab-field">
+                                <label htmlFor={`${baseId}-request-note`}>
+                                  {t("credentials.requestKeyNoteLabel")}
+                                </label>
+                                <input
+                                  id={`${baseId}-request-note`}
+                                  name="note"
+                                  type="text"
+                                  value={requestNote}
+                                  placeholder={t(
+                                    "credentials.requestKeyNotePlaceholder",
+                                  )}
+                                  disabled={!status.open || requestingKey}
+                                  onChange={(e) => {
+                                    setRequestNote(e.target.value);
+                                  }}
+                                />
+                              </div>
+                            </div>
+                            <div className="simpletab-actions">
+                              <button
+                                type="submit"
+                                className="theia-button secondary"
+                                data-action={requestServiceKeyAction.id}
+                                disabled={!status.open || requestingKey}
+                              >
+                                {requestingKey
+                                  ? t("credentials.requestKeySubmitting")
+                                  : t("credentials.requestKeyAction")}
+                              </button>
+                            </div>
+                          </form>
+                        </td>
+                      </tr>
+                    ) : null}
                     {isEditing ? (
                       <tr>
                         <td colSpan={4}>
@@ -513,7 +634,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                 <td>
                   <strong>{t("credentials.stepRequestKey")}</strong>
                   <div className="simpletab-hint">
-                    {t("credentials.stepRequestKeyM3Note")}
+                    {t("credentials.stepRequestKeyNote")}
                   </div>
                 </td>
                 <td>{keyStepStatus}</td>
@@ -523,8 +644,13 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                       type="button"
                       className="theia-button secondary"
                       data-view-only
-                      disabled
-                      title={t("credentials.stepRequestKeyM3Note")}
+                      disabled={!status.open}
+                      onClick={() => {
+                        requestContactRef.current?.scrollIntoView?.({
+                          block: "center",
+                        });
+                        requestContactRef.current?.focus();
+                      }}
                     >
                       {t("credentials.stepRequestKeyAction")}
                     </button>
@@ -607,7 +733,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                 <td>
                   <strong>{t("credentials.stepTestPublish")}</strong>
                   <div className="simpletab-hint">
-                    {t("credentials.stepTestPublishM4Note")}
+                    {t("credentials.stepTestPublishNote")}
                   </div>
                 </td>
                 <td>{stepStateLabel(cdnEntry)}</td>

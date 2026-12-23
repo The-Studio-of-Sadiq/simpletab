@@ -175,6 +175,15 @@ function validateCdnHost(cdnHost: string): LinkError | null {
   return null;
 }
 
+function isLoopbackHttp(parsed: URL): boolean {
+  return (
+    parsed.protocol === "http:" &&
+    (parsed.hostname === "localhost" ||
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "[::1]")
+  );
+}
+
 function validateBallotsOrigin(
   ballotsOrigin: string,
 ): { origin: string; error: null } | { origin: null; error: LinkError } {
@@ -195,7 +204,7 @@ function validateBallotsOrigin(
     };
   }
 
-  if (parsed.protocol !== "https:") {
+  if (parsed.protocol !== "https:" && !isLoopbackHttp(parsed)) {
     return {
       origin: null,
       error: new LinkError("INVALID_PROTOCOL", "Ballots origin must use https:."),
@@ -306,16 +315,13 @@ export function buildLinkUrl(params: BuildLinkUrlParams): string {
 }
 
 /**
- * Generates a fresh private link with a 128-bit CSPRNG secret and a
- * role-prefixed lookup ID.
- * Throws `LinkError` if `role`, `cdnHost`, `ballotsOrigin`, or `slug` is invalid.
+ * Generates a fresh 128-bit CSPRNG secret and role-prefixed lookup ID without formatting a URL.
  */
-export function newLink(
-  role: LinkRole,
-  cdnHost: string,
-  ballotsOrigin: string,
-  slug: string,
-): GeneratedLink {
+export function newLinkCredentials(role: LinkRole): {
+  role: LinkRole;
+  lookupId: string;
+  secret: Uint8Array;
+} {
   const roleLetter = ROLE_TO_LETTER[role];
   if (!roleLetter) {
     throw new LinkError(
@@ -328,6 +334,21 @@ export function newLink(
   globalThis.crypto.getRandomValues(secret);
 
   const lookupId = `${roleLetter}${generatePrivateKey()}`;
+  return { role, lookupId, secret };
+}
+
+/**
+ * Generates a fresh private link with a 128-bit CSPRNG secret and a
+ * role-prefixed lookup ID.
+ * Throws `LinkError` if `role`, `cdnHost`, `ballotsOrigin`, or `slug` is invalid.
+ */
+export function newLink(
+  role: LinkRole,
+  cdnHost: string,
+  ballotsOrigin: string,
+  slug: string,
+): GeneratedLink {
+  const { lookupId, secret } = newLinkCredentials(role);
   const url = buildLinkUrl({
     ballotsOrigin,
     slug,
@@ -379,7 +400,7 @@ export function parseLink(url: string): ParseLinkResult {
     };
   }
 
-  if (parsed.protocol !== "https:") {
+  if (parsed.protocol !== "https:" && !isLoopbackHttp(parsed)) {
     return {
       ok: false,
       error: new LinkError("INVALID_PROTOCOL", "Private links must use https:."),

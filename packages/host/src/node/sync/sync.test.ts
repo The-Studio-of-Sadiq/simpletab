@@ -52,7 +52,7 @@ interface FixtureIds {
 
 async function createSeededEngine(
   dir: string,
-  options: { releaseDraw?: boolean } = {},
+  options: { releaseDraw?: boolean; allowSelfCheckIn?: boolean } = {},
 ): Promise<{ engine: HostEngine; ids: FixtureIds }> {
   const dbPath = path.join(dir, "sync-test.simpletab.db");
   const slug = "sync-test";
@@ -86,7 +86,7 @@ async function createSeededEngine(
         publicResults: true,
         publicStandings: true,
         publicMotions: true,
-        allowSelfCheckIn: true,
+        allowSelfCheckIn: options.allowSelfCheckIn ?? true,
         feedbackEnabled: true,
         feedbackPath: "everyone",
         feedbackMinScore: 1,
@@ -503,6 +503,25 @@ describe("M3 step c sync and portal integration", { timeout: 30_000 }, () => {
     expect(entryFor(votingPermit!, ids.panellistLookupId)?.forms).toEqual(["ballot", "feedback", "checkin"]);
     expect(entryFor(votingPermit!, ids.ogTeamLookupId)?.forms).toEqual(["feedback", "checkin"]);
 
+    const checkinDisabledState: TournamentState = {
+      ...bpState,
+      tournament: {
+        ...bpState.tournament,
+        preferences: {
+          ...bpState.tournament.preferences,
+          allowSelfCheckIn: false,
+        },
+      },
+    };
+    const checkinDisabledPermit = await buildPermitUpload(
+      checkinDisabledState,
+      ids.roundId,
+      6,
+    );
+    expect(
+      entryFor(checkinDisabledPermit!, ids.chairLookupId)?.forms,
+    ).not.toContain("checkin");
+
     // The same two-team tournament on consensus ballots: only the chair submits.
     const consensusState: TournamentState = {
       ...votingState,
@@ -517,7 +536,7 @@ describe("M3 step c sync and portal integration", { timeout: 30_000 }, () => {
     expect(entryFor(consensusPermit!, ids.panellistLookupId)?.forms).toContain("checkin");
   });
 
-  it("maps inbox items to ops idempotently, routes late ballots, stops on error before ack, and preserves integrity replay", async () => {
+  it("maps inbox items idempotently and lets permanent refusals pass without blocking ballots", async () => {
     const tmp = mkdtempSync(path.join(os.tmpdir(), "simpletab-inbox-ops-"));
     tempDirs.push(tmp);
 
@@ -572,9 +591,11 @@ describe("M3 step c sync and portal integration", { timeout: 30_000 }, () => {
 
     const firstPass = await processInboxItems(engine, onTimeItems, processedIds);
     expect(firstPass.appliedCount).toBe(3);
-    expect(firstPass.ignoredCount).toBe(1);
+    expect(firstPass.ignoredCount).toBe(0);
     expect(firstPass.highestProcessedRowId).toBe(4);
     expect(firstPass.stoppedOnError).toBeUndefined();
+    expect(firstPass.setAside).toHaveLength(1);
+    expect(firstPass.setAside[0]?.type).toBe("registration");
 
     const stateAfterFirst = engine.getState()!;
     expect(stateAfterFirst.ballots).toHaveLength(1);
@@ -593,7 +614,16 @@ describe("M3 step c sync and portal integration", { timeout: 30_000 }, () => {
     expect(engine.getState()!.ballots).toHaveLength(1);
     expect(engine.getState()!.feedback).toHaveLength(1);
 
-    // An invalid item stops processing so highestProcessedRowId stops before it
+    const disabledCheckin = await engine.submit(
+      {
+        type: "settings.update",
+        payload: { preferences: { allowSelfCheckIn: false } },
+      },
+      HOST_OWNER_ACTOR,
+    );
+    expect(disabledCheckin.ok).toBe(true);
+
+    // Permanent refusals, including a refused check-in and broken ballot, do not block later ballots.
     const partialItems: InboxItem[] = [
       {
         rowid: 5,
@@ -606,23 +636,54 @@ describe("M3 step c sync and portal integration", { timeout: 30_000 }, () => {
       },
       {
         rowid: 6,
+        submissionId: "sub-broken-ballot",
+        roundId: ids.roundId,
+        lookupId: ids.chairLookupId,
+        type: "ballot",
+        payload: { debateId: "missing-debate", speakerScores: {} },
+        receivedAt: "2026-11-24T11:39:30.000Z",
+      },
+      {
+        rowid: 7,
         submissionId: "sub-broken",
         roundId: ids.roundId,
         lookupId: "a9999999999999",
         type: "checkin",
-        payload: { roundId: ids.roundId, available: true },
-        receivedAt: "2026-11-24T11:39:00.000Z",
+        payload: {
+          roundId: ids.roundId,
+          available: true,
+          passcode: "never-store-this",
+        },
+        receivedAt: "2026-11-24T11:39:45.000Z",
+      },
+      {
+        rowid: 8,
+        submissionId: "sub-after-broken-ballot",
+        roundId: ids.roundId,
+        lookupId: ids.chairLookupId,
+        type: "ballot",
+        payload: makeBpBallotPayload(ids),
+        receivedAt: "2026-11-24T11:40:00.000Z",
       },
     ];
     const partialRes = await processInboxItems(engine, partialItems, processedIds);
-    expect(partialRes.highestProcessedRowId).toBe(5);
-    expect(partialRes.stoppedOnError?.rowid).toBe(6);
+    expect(partialRes.highestProcessedRowId).toBe(8);
+    expect(partialRes.stoppedOnError).toBeUndefined();
+    expect(partialRes.setAside).toHaveLength(3);
+    expect(partialRes.setAside[0]?.reasons.join(" ")).toContain(
+      "Self check-in is not enabled",
+    );
+    expect(
+      partialRes.setAside.find((item) => item.submissionId === "sub-broken"),
+    ).toBeDefined();
+    expect(JSON.stringify(partialRes.setAside)).not.toContain("never-store-this");
+    expect(partialRes.appliedCount).toBe(1);
 
     // With portalEnforcing active, ballot received after ballotDeadline routes to lateSubmissions
     engine.setPortalEnforcing(true);
     const lateItems: InboxItem[] = [
       {
-        rowid: 7,
+        rowid: 9,
         submissionId: "sub-late-ballot",
         roundId: ids.roundId,
         lookupId: ids.panellistLookupId,
@@ -638,6 +699,60 @@ describe("M3 step c sync and portal integration", { timeout: 30_000 }, () => {
     expect(lateRes.appliedCount).toBe(1);
     expect(lateRes.lateCount).toBe(1);
     expect(engine.getState()!.lateSubmissions).toHaveLength(1);
+
+    for (const code of [
+      "FORBIDDEN",
+      "VERSION_CONFLICT",
+      "UNKNOWN_OP",
+      "OVERRIDDEN_BY_HOST",
+      "LOCKED",
+      "CANCELLED",
+    ] as const) {
+      const submitSpy = vi.spyOn(engine, "submit").mockImplementation(
+        async () => ({ ok: false, code, errors: [`temporary ${code}`] }),
+      );
+      const stopped = await processInboxItems(
+        engine,
+        [
+          {
+            rowid: 10,
+            submissionId: `sub-temporary-${code}`,
+            roundId: ids.roundId,
+            lookupId: ids.chairLookupId,
+            type: "ballot",
+            payload: makeBpBallotPayload(ids),
+            receivedAt: "2026-11-24T12:20:00.000Z",
+          },
+        ],
+        new Set(),
+      );
+      expect(stopped.stoppedOnError?.code).toBe(code);
+      expect(stopped.highestProcessedRowId).toBeNull();
+      expect(stopped.setAside).toEqual([]);
+      submitSpy.mockRestore();
+    }
+
+    const thrownSubmitSpy = vi
+      .spyOn(engine, "submit")
+      .mockRejectedValue(new Error("database is locked"));
+    const thrown = await processInboxItems(
+      engine,
+      [
+        {
+          rowid: 11,
+          submissionId: "sub-temporary-exception",
+          roundId: ids.roundId,
+          lookupId: ids.chairLookupId,
+          type: "ballot",
+          payload: makeBpBallotPayload(ids),
+          receivedAt: "2026-11-24T12:21:00.000Z",
+        },
+      ],
+      new Set(),
+    );
+    expect(thrown.stoppedOnError?.code).toBe("PROCESSING_ERROR");
+    expect(thrown.highestProcessedRowId).toBeNull();
+    thrownSubmitSpy.mockRestore();
 
     expect(await engine.runFastCheck()).toEqual({ ok: true });
     expect(await engine.runFullCheck()).toEqual({ ok: true });
@@ -838,6 +953,34 @@ describe("M3 step c sync and portal integration", { timeout: 30_000 }, () => {
     const permitPush = calls.find((c) => c.path === "/v1/host/permits");
     expect(permitPush).toBeDefined();
     expect(JSON.parse(permitPush!.body!).version).toBeGreaterThanOrEqual(2);
+
+    calls.length = 0;
+    const checkinPreferenceRes = await engine.submit(
+      {
+        type: "settings.update",
+        payload: { preferences: { allowSelfCheckIn: false } },
+      },
+      HOST_OWNER_ACTOR,
+    );
+    expect(checkinPreferenceRes.ok).toBe(true);
+    if (checkinPreferenceRes.ok) {
+      scheduler.handleCommitted({
+        seq: engine.head().seq,
+        type: "settings.update",
+        writes: [...checkinPreferenceRes.writes],
+        committedPayload: checkinPreferenceRes.committedPayload,
+      });
+    }
+    await vi.waitFor(() => {
+      expect(calls.some((call) => call.path === "/v1/host/permits")).toBe(true);
+    });
+    const updatedPermit = JSON.parse(
+      calls.find((call) => call.path === "/v1/host/permits")!.body!,
+    ) as PermitUpload;
+    expect(
+      updatedPermit.entries.find((entry) => entry.lookupId === ids.chairLookupId)
+        ?.forms,
+    ).not.toContain("checkin");
 
     // Verify 30s open poll fires while round is open
     calls.length = 0;
@@ -1141,26 +1284,36 @@ describe("M3 step c sync and portal integration", { timeout: 30_000 }, () => {
     await scheduler.pullNow();
     expect(inboxAfter.at(-1)).toBe(500);
 
-    // An item that cannot be applied stops the pass; the position must not move past it.
+    // A temporary engine refusal stops the pass; the position must not move past it.
     nextPage = {
       schema: SCHEMA_VERSION,
       items: [
         {
           rowid: 700,
-          submissionId: "sub-bad-1",
+          submissionId: "01JDF4Z7N0P9Q8R7S6T5V4W3X5",
           roundId: ids.roundId,
           lookupId: ids.chairLookupId,
           type: "ballot",
-          payload: { debateId: ids.debateId, speakerScores: {}, teamScores: {} },
+          payload: makeBpBallotPayload(ids),
           receivedAt: "2026-11-24T11:30:00.000Z",
         },
       ],
       next: null,
       scanned: 900,
     };
+    const lockedSubmit = vi
+      .spyOn(engine, "submit")
+      .mockImplementation(async () => ({
+        ok: false,
+        code: "LOCKED",
+        errors: ["A tournament operation is holding a conflicting lock."],
+      }));
     await scheduler.pullNow();
+    expect(scheduler.getSyncStatus().stuckOn?.code).toBe("LOCKED");
     await scheduler.pullNow();
     expect(inboxAfter.at(-1)).toBe(500);
+    expect(scheduler.getSyncStatus().ackedThrough).toBe(0);
+    lockedSubmit.mockRestore();
 
     // The position survives a restart (kept in the host database, not on the service).
     scheduler.dispose();
@@ -1176,5 +1329,807 @@ describe("M3 step c sync and portal integration", { timeout: 30_000 }, () => {
     expect(inboxAfter.at(-1)).toBe(500);
     await restarted.pullNow();
     expect(inboxAfter.at(-1)).toBe(1200);
+  });
+
+  it("persists set-aside inbox entries, retries them, and records dismissals", async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "simpletab-set-aside-"));
+    tempDirs.push(tmp);
+    const dbPath = path.join(tmp, "sync-test.simpletab.db");
+    const seeded = await createSeededEngine(tmp, { allowSelfCheckIn: false });
+    let engine = seeded.engine;
+    const ids = seeded.ids;
+    cleanups.push(() => engine.close());
+
+    const inboxItems: InboxItem[] = [
+      {
+        rowid: 1,
+        submissionId: "01JDF4Z7N0P9Q8R7S6T5V4W3X2",
+        roundId: ids.roundId,
+        lookupId: ids.panellistLookupId,
+        type: "checkin",
+        payload: {
+          roundId: ids.roundId,
+          available: true,
+          passcode: "must-not-persist",
+        },
+        receivedAt: "2026-11-24T11:30:00.000Z",
+      },
+      {
+        rowid: 2,
+        submissionId: "01JDF4Z7N0P9Q8R7S6T5V4W3X3",
+        roundId: ids.roundId,
+        lookupId: ids.chairLookupId,
+        type: "checkin",
+        payload: { roundId: ids.roundId, available: true },
+        receivedAt: "2026-11-24T11:31:00.000Z",
+      },
+      {
+        rowid: 3,
+        submissionId: "01JDF4Z7N0P9Q8R7S6T5V4W3X4",
+        roundId: ids.roundId,
+        lookupId: ids.chairLookupId,
+        type: "ballot",
+        payload: makeBpBallotPayload(ids),
+        receivedAt: "2026-11-24T11:32:00.000Z",
+      },
+    ];
+    const acknowledgements: number[] = [];
+    const fetchClient: CredentialsFetchClient = {
+      async fetch(_name, req: CredentialsFetchRequest): Promise<CredentialsFetchResponse> {
+        if (req.path.startsWith("/v1/host/inbox")) {
+          const after = Number(
+            new URL(req.path, "https://service.test").searchParams.get("after"),
+          );
+          return {
+            status: 200,
+            headers: {},
+            body: JSON.stringify({
+              schema: SCHEMA_VERSION,
+              items: after < 3 ? inboxItems : [],
+              next: null,
+            }),
+          };
+        }
+        if (req.path === "/v1/host/ack") {
+          const through = (JSON.parse(req.body ?? "{}") as { through: number }).through;
+          acknowledgements.push(through);
+          return {
+            status: 200,
+            headers: {},
+            body: JSON.stringify({ schema: SCHEMA_VERSION, ackedThrough: through }),
+          };
+        }
+        return {
+          status: 200,
+          headers: {},
+          body: JSON.stringify({ schema: SCHEMA_VERSION, items: [], shareLeft: 100 }),
+        };
+      },
+    };
+    const client = new ServiceClient({
+      fetchClient,
+      getHostIdentity: () => ({ hostNumber: 1, hostId: "set-aside-host", hostRank: 1 }),
+    });
+    const settings = { ...DEFAULT_ONLINE_SETTINGS, ballotPortal: true };
+    let scheduler = new SyncScheduler({
+      engine,
+      client,
+      initialSettings: settings,
+      hostNumber: 1,
+    });
+    cleanups.push(() => scheduler.dispose());
+
+    const pulled = await scheduler.pullNow();
+    expect(pulled.ackedThrough).toBe(3);
+    expect(pulled.setAsideCount).toBe(2);
+    expect(pulled.setAsideSubmissions?.[0]).toMatchObject({
+      submissionId: "01JDF4Z7N0P9Q8R7S6T5V4W3X2",
+      participantName: "Wing Judge",
+      type: "checkin",
+      roundId: ids.roundId,
+    });
+    expect(acknowledgements).toEqual([3]);
+    expect(engine.getState()?.ballots).toHaveLength(1);
+
+    scheduler.dispose();
+    await engine.close();
+    engine = HostEngine.open(dbPath);
+    scheduler = new SyncScheduler({
+      engine,
+      client,
+      initialSettings: settings,
+      hostNumber: 1,
+    });
+    cleanups.push(() => scheduler.dispose());
+    expect(scheduler.getSyncStatus().setAsideCount).toBe(2);
+    const savedBeforeActions = engine.database
+      .prepare("SELECT value FROM meta WHERE key = 'sync_set_aside_submissions'")
+      .get() as { value: string };
+    expect(savedBeforeActions.value).not.toContain("must-not-persist");
+
+    const dismissed = scheduler.dismissSetAsideSubmission("01JDF4Z7N0P9Q8R7S6T5V4W3X3");
+    expect(dismissed.setAsideCount).toBe(1);
+    const savedAfterDismissRow = engine.database
+      .prepare("SELECT value FROM meta WHERE key = 'sync_set_aside_submissions'")
+      .get() as { value: string };
+    const savedAfterDismiss = JSON.parse(savedAfterDismissRow.value) as Array<{
+      submissionId: string;
+      dismissedAt?: string;
+    }>;
+    expect(savedAfterDismiss).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          submissionId: "01JDF4Z7N0P9Q8R7S6T5V4W3X3",
+          dismissedAt: expect.any(String),
+        }),
+      ]),
+    );
+
+    const enabledCheckin = await engine.submit(
+      {
+        type: "settings.update",
+        payload: { preferences: { allowSelfCheckIn: true } },
+      },
+      HOST_OWNER_ACTOR,
+    );
+    expect(enabledCheckin.ok).toBe(true);
+    const retried = await scheduler.retrySetAsideSubmission("01JDF4Z7N0P9Q8R7S6T5V4W3X2");
+    expect(retried.setAsideCount).toBe(0);
+    expect(
+      engine.getState()?.adjudicators.find((adj) => adj.id === ids.panellistId)
+        ?.roundAvailability?.[ids.roundId],
+    ).toBe(true);
+
+    // A damaged list must not stop the tournament from opening, and its text is kept.
+    scheduler.dispose();
+    engine.database
+      .prepare("UPDATE meta SET value = '{damaged' WHERE key = 'sync_set_aside_submissions'")
+      .run();
+    scheduler = new SyncScheduler({ engine, client, initialSettings: settings, hostNumber: 1 });
+    expect(scheduler.getSyncStatus().setAsideCount).toBe(0);
+    expect(
+      engine.database
+        .prepare("SELECT value FROM meta WHERE key = 'sync_set_aside_submissions_damaged'")
+        .get(),
+    ).toEqual({ value: "{damaged" });
+  });
+
+  it("pauses sync with NO_SERVICE_URL without sending requests when no address is configured, while tabbing continues", async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "simpletab-no-url-"));
+    tempDirs.push(tmp);
+    const prevEnv = process.env.SIMPLETAB_BALLOTS_URL;
+    delete process.env.SIMPLETAB_BALLOTS_URL;
+
+    const networkCalls: string[] = [];
+    const vault = new CredentialsVault({
+      getStorageDir: () => path.join(tmp, "vault"),
+      isEncryptionAvailable: () => true,
+      encryptString: (plain) => Buffer.from(plain, "utf8"),
+      decryptString: (buf) => buf.toString("utf8"),
+      fetchImpl: async (input) => {
+        networkCalls.push(String(input));
+        return new Response(
+          JSON.stringify({ schema: SCHEMA_VERSION, items: [], next: null }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      },
+    });
+    await vault.set("tournamentKey", "tk_live_test_key_1234567890");
+    const bridge = createTestCredentialsIpcBridge(vault);
+    cleanups.push(() => bridge.dispose());
+
+    const service = new HostServiceImpl();
+    cleanups.push(() => service.onStop());
+    service.setCredentialsFetchClient(bridge.client);
+
+    try {
+      await service.createTournament({
+        name: "No Url Open",
+        slug: "no-url-open",
+        format: "bp",
+        presetId: "bp",
+        prelimRounds: 1,
+        directory: tmp,
+      });
+
+      await service.updateOnlineSettings({ ballotPortal: true });
+      const pausedStatus = await service.pullNow();
+      expect(pausedStatus.active).toBe(false);
+      expect(pausedStatus.pausedReason).toBe("NO_SERVICE_URL");
+      expect(pausedStatus.pausedDetail).toContain("Ballot service address is not configured");
+      expect(networkCalls).toHaveLength(0);
+
+      // Tabbing writes remain unaffected
+      const inst = await service.submit({
+        type: "institution.create",
+        payload: {
+          institution: { id: "inst-no-url", tournamentId: "t-no-url-open", name: "Local U", code: "LU" },
+        },
+      });
+      expect(inst.ok).toBe(true);
+    } finally {
+      if (prevEnv === undefined) {
+        delete process.env.SIMPLETAB_BALLOTS_URL;
+      } else {
+        process.env.SIMPLETAB_BALLOTS_URL = prevEnv;
+      }
+    }
+  });
+
+  it("normalizes ballotsOrigin to origin-only, allows clearing, and executes requestServiceKey without storing contact", async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "simpletab-key-req-"));
+    tempDirs.push(tmp);
+    const prevEnv = process.env.SIMPLETAB_BALLOTS_URL;
+    delete process.env.SIMPLETAB_BALLOTS_URL;
+
+    const requests: Array<{ url: string; method: string; auth?: string; body: string }> = [];
+    const vault = new CredentialsVault({
+      getStorageDir: () => path.join(tmp, "vault"),
+      isEncryptionAvailable: () => true,
+      encryptString: (plain) => Buffer.from(plain, "utf8"),
+      decryptString: (buf) => buf.toString("utf8"),
+      fetchImpl: async (input, init) => {
+        const headers = new Headers(init?.headers);
+        requests.push({
+          url: String(input),
+          method: init?.method ?? "GET",
+          ...(headers.get("Authorization") !== null ? { auth: headers.get("Authorization")! } : {}),
+          body: typeof init?.body === "string" ? init.body : "",
+        });
+        return new Response(
+          JSON.stringify({
+            schema: SCHEMA_VERSION,
+            id: "req-1",
+            slug: "req-open",
+            status: "pending",
+            requestedAt: "2026-11-24T09:15:00.000Z",
+          }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        );
+      },
+    });
+    const bridge = createTestCredentialsIpcBridge(vault);
+    cleanups.push(() => bridge.dispose());
+
+    const service = new HostServiceImpl();
+    cleanups.push(() => service.onStop());
+    service.setCredentialsFetchClient(bridge.client);
+
+    try {
+      await service.createTournament({
+        name: "Req Open",
+        slug: "req-open",
+        format: "bp",
+        presetId: "bp",
+        prelimRounds: 1,
+        directory: tmp,
+      });
+
+      // Without address configured, requestServiceKey returns plain error and sends zero requests
+      const missingAddr = await service.requestServiceKey({ contact: "tab@example.org" });
+      expect(missingAddr.ok).toBe(false);
+      expect(requests).toHaveLength(0);
+
+      // updateOnlineSettings rejects non-local http:, normalizes to origin-only, and allows clearing
+      await expect(
+        service.updateOnlineSettings({ ballotsOrigin: "http://ballots.example.org" }),
+      ).rejects.toThrow();
+
+      const savedOrigin = await service.updateOnlineSettings({
+        ballotsOrigin: "https://ballots.example.org/some/path?x=1#frag",
+      });
+      expect(savedOrigin.ballotsOrigin).toBe("https://ballots.example.org");
+
+      const clearedOrigin = await service.updateOnlineSettings({ ballotsOrigin: "" });
+      expect(clearedOrigin.ballotsOrigin).toBeUndefined();
+
+      // Local dev loopback http: is allowed and stored as origin only
+      const localOrigin = await service.updateOnlineSettings({
+        ballotsOrigin: "http://127.0.0.1:8787/admin",
+      });
+      expect(localOrigin.ballotsOrigin).toBe("http://127.0.0.1:8787");
+
+      // Non-host-owner cannot request a key
+      service.setLocalRole(BUILT_IN_ROLES.tab_director);
+      const forbidden = await service.requestServiceKey({ contact: "tab@example.org" });
+      expect(forbidden.ok).toBe(false);
+      service.setLocalRole(BUILT_IN_ROLES.host_owner);
+
+      // Empty contact returns plain error without throwing
+      const emptyContact = await service.requestServiceKey({ contact: "   " });
+      expect(emptyContact.ok).toBe(false);
+
+      // Successful unauthenticated key request stores keyRequestedAt only, never contact/note
+      const secretContact = "private-td-contact@example.org";
+      const secretNote = "secret organizer note";
+      const okRes = await service.requestServiceKey({
+        contact: secretContact,
+        note: secretNote,
+      });
+      expect(okRes).toEqual({ ok: true, requestedAt: "2026-11-24T09:15:00.000Z" });
+      expect(requests).toHaveLength(1);
+      expect(requests[0]!.url).toBe("http://127.0.0.1:8787/v1/host/key-request");
+      expect(requests[0]!.method).toBe("POST");
+      expect(requests[0]!.auth).toBeUndefined();
+      expect(JSON.parse(requests[0]!.body)).toEqual({
+        schema: SCHEMA_VERSION,
+        slug: "req-open",
+        contact: secretContact,
+        note: secretNote,
+      });
+
+      const settingsAfter = await service.getOnlineSettings();
+      expect(settingsAfter.keyRequestedAt).toBe("2026-11-24T09:15:00.000Z");
+
+      const stateText = JSON.stringify(await service.getState());
+      const changelogText = JSON.stringify(await service.getChangelog());
+      const onlineText = JSON.stringify(settingsAfter);
+      expect(stateText).not.toContain(secretContact);
+      expect(stateText).not.toContain(secretNote);
+      expect(changelogText).not.toContain(secretContact);
+      expect(changelogText).not.toContain(secretNote);
+      expect(onlineText).not.toContain(secretContact);
+      expect(onlineText).not.toContain(secretNote);
+    } finally {
+      if (prevEnv === undefined) {
+        delete process.env.SIMPLETAB_BALLOTS_URL;
+      } else {
+        process.env.SIMPLETAB_BALLOTS_URL = prevEnv;
+      }
+    }
+  });
+
+  it("adopts storedHostNumber once when HOST_STALE has unclaimed: true across permits, inbox, ack, head publish, and close, and enforces all guards", async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "simpletab-adopt-"));
+    tempDirs.push(tmp);
+    const { engine, ids } = await createSeededEngine(tmp);
+    cleanups.push(() => engine.close());
+
+    let hostNumber = 1;
+    let adoptCount = 0;
+    let responseMode:
+      | "unclaimed_once"
+      | "claimed_false"
+      | "missing_unclaimed"
+      | "equal_number"
+      | "always_unclaimed" = "unclaimed_once";
+    const seenHostNumbers: number[] = [];
+
+    const fetchClient: CredentialsFetchClient = {
+      async fetch(_name, req: CredentialsFetchRequest): Promise<CredentialsFetchResponse> {
+        const sent = Number(req.hostHeaders?.hostNumber ?? 0);
+        seenHostNumbers.push(sent);
+
+        if (responseMode === "claimed_false") {
+          return {
+            status: 409,
+            headers: {},
+            body: JSON.stringify({
+              code: "HOST_STALE",
+              message: "Already claimed",
+              storedHostNumber: 4,
+              unclaimed: false,
+            }),
+          };
+        }
+        if (responseMode === "missing_unclaimed") {
+          return {
+            status: 409,
+            headers: {},
+            body: JSON.stringify({
+              code: "HOST_STALE",
+              message: "Already claimed",
+              storedHostNumber: 4,
+            }),
+          };
+        }
+        if (responseMode === "equal_number") {
+          return {
+            status: 409,
+            headers: {},
+            body: JSON.stringify({
+              code: "HOST_STALE",
+              message: "Equal or lower",
+              storedHostNumber: hostNumber,
+              unclaimed: true,
+            }),
+          };
+        }
+        if (responseMode === "always_unclaimed" || (responseMode === "unclaimed_once" && sent < 2)) {
+          return {
+            status: 409,
+            headers: {},
+            body: JSON.stringify({
+              code: "HOST_STALE",
+              message: "Reissued key unclaimed",
+              storedHostNumber: sent + 1,
+              unclaimed: true,
+            }),
+          };
+        }
+
+        if (req.path === "/v1/host/permits") {
+          return {
+            status: 200,
+            headers: {},
+            body: JSON.stringify({ schema: SCHEMA_VERSION, roundId: ids.roundId, version: 1, open: true }),
+          };
+        }
+        if (req.path.startsWith("/v1/host/inbox")) {
+          return {
+            status: 200,
+            headers: {},
+            body: JSON.stringify({ schema: SCHEMA_VERSION, items: [], next: null, scanned: 0 }),
+          };
+        }
+        if (req.path === "/v1/host/ack") {
+          return {
+            status: 200,
+            headers: {},
+            body: JSON.stringify({ schema: SCHEMA_VERSION, ackedThrough: 5 }),
+          };
+        }
+        if (req.path === "/v1/host/head") {
+          return {
+            status: 200,
+            headers: {},
+            body: JSON.stringify({
+              schema: SCHEMA_VERSION,
+              seq: 1,
+              headHash: "a".repeat(64),
+              publishedAt: "2026-11-24T10:00:00.000Z",
+            }),
+          };
+        }
+        if (req.path === "/v1/host/close") {
+          return {
+            status: 200,
+            headers: {},
+            body: JSON.stringify({ schema: SCHEMA_VERSION, slug: ids.slug, status: "closed" }),
+          };
+        }
+        throw new Error(`Unexpected path ${req.path}`);
+      },
+    };
+
+    const client = new ServiceClient({
+      fetchClient,
+      getHostIdentity: () => ({ hostNumber, hostId: "h-1", hostRank: 1 }),
+      adoptHostNumber: (next) => {
+        adoptCount += 1;
+        hostNumber = next;
+        return true;
+      },
+    });
+
+    const permit = (await buildPermitUpload(engine.getState()!, ids.roundId, 1))!;
+
+    // Works for permits, inbox, ack, head publish, and close via ONE shared retry mechanism.
+    for (const invoke of [
+      () => client.uploadPermit(permit),
+      () => client.fetchInbox(0),
+      () => client.ackInbox(5),
+      () => client.publishHead({ schema: SCHEMA_VERSION, seq: 1, headHash: "a".repeat(64) }),
+      () => client.closeTournament(),
+    ]) {
+      hostNumber = 1;
+      adoptCount = 0;
+      seenHostNumbers.length = 0;
+      responseMode = "unclaimed_once";
+      const res = await invoke();
+      expect(res.ok).toBe(true);
+      expect(adoptCount).toBe(1);
+      expect(hostNumber).toBe(2);
+      expect(seenHostNumbers).toEqual([1, 2]);
+    }
+
+    // Never adopt when unclaimed is false
+    hostNumber = 1;
+    adoptCount = 0;
+    responseMode = "claimed_false";
+    const falseRes = await client.fetchInbox(0);
+    expect(falseRes).toMatchObject({ ok: false, kind: "HOST_STALE", unclaimed: false, storedHostNumber: 4 });
+    expect(adoptCount).toBe(0);
+    expect(hostNumber).toBe(1);
+
+    // Never adopt when unclaimed is missing
+    responseMode = "missing_unclaimed";
+    const missingRes = await client.fetchInbox(0);
+    expect(missingRes).toMatchObject({ ok: false, kind: "HOST_STALE", storedHostNumber: 4 });
+    expect((missingRes as { unclaimed?: boolean }).unclaimed).toBeUndefined();
+    expect(adoptCount).toBe(0);
+
+    // Never adopt when storedHostNumber is not greater than ours
+    hostNumber = 3;
+    responseMode = "equal_number";
+    const equalRes = await client.fetchInbox(0);
+    expect(equalRes).toMatchObject({ ok: false, kind: "HOST_STALE", unclaimed: true, storedHostNumber: 3 });
+    expect(adoptCount).toBe(0);
+    expect(hostNumber).toBe(3);
+
+    // Never adopt a second time in the same request cycle
+    hostNumber = 1;
+    adoptCount = 0;
+    seenHostNumbers.length = 0;
+    responseMode = "always_unclaimed";
+    const twiceRes = await client.fetchInbox(0);
+    expect(twiceRes).toMatchObject({ ok: false, kind: "HOST_STALE", unclaimed: true, storedHostNumber: 3 });
+    expect(adoptCount).toBe(1);
+    expect(hostNumber).toBe(2);
+    expect(seenHostNumbers).toEqual([1, 2]);
+  });
+
+  it("persists adopted host_number, resumes paused sync on pullNow / ballotsOrigin change, and refuses adoption when replaced", async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "simpletab-host-recover-"));
+    tempDirs.push(tmp);
+    const prevEnv = process.env.SIMPLETAB_BALLOTS_URL;
+    delete process.env.SIMPLETAB_BALLOTS_URL;
+
+    let serverStoredHostNumber = 1;
+    let serverHostId: string | null = null;
+    let serverKey = "tk_initial_key_0123456789abcdef";
+    let serverMode: "normal" | "revoked" | "offline" = "normal";
+
+    const vault = new CredentialsVault({
+      getStorageDir: () => path.join(tmp, "vault"),
+      isEncryptionAvailable: () => true,
+      encryptString: (plain) => Buffer.from(plain, "utf8"),
+      decryptString: (buf) => buf.toString("utf8"),
+      fetchImpl: async (input, init) => {
+        if (serverMode === "offline") {
+          throw new Error("network down");
+        }
+        const headers = new Headers(init?.headers);
+        const url = new URL(String(input));
+        const auth = headers.get("Authorization");
+        if (auth !== `Bearer ${serverKey}`) {
+          return new Response(
+            JSON.stringify({ code: "AUTH_INVALID", message: "Invalid tournament key" }),
+            { status: 401, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (serverMode === "revoked") {
+          return new Response(
+            JSON.stringify({ code: "KEY_REVOKED", message: "Revoked" }),
+            { status: 403, headers: { "content-type": "application/json" } },
+          );
+        }
+
+        const reqNum = Number(headers.get("X-Host-Number") ?? "0");
+        const reqHostId = headers.get("X-Host-Id") ?? "";
+        const unclaimed = serverHostId === null;
+        if (reqNum < serverStoredHostNumber || (reqNum === serverStoredHostNumber && !unclaimed && reqHostId !== serverHostId)) {
+          return new Response(
+            JSON.stringify({
+              code: "HOST_STALE",
+              message: "Stale host number",
+              storedHostNumber: serverStoredHostNumber,
+              unclaimed,
+            }),
+            { status: 409, headers: { "content-type": "application/json" } },
+          );
+        }
+        serverStoredHostNumber = reqNum;
+        serverHostId = reqHostId;
+
+        if (url.pathname === "/v1/host/inbox") {
+          return new Response(
+            JSON.stringify({ schema: SCHEMA_VERSION, items: [], next: null, scanned: 0 }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (url.pathname === "/v1/status") {
+          return new Response(
+            JSON.stringify({ schema: SCHEMA_VERSION, items: [], shareLeft: 250 }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify({ schema: SCHEMA_VERSION, slug: "recover-open", status: "closed" }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      },
+    });
+    const bridge = createTestCredentialsIpcBridge(vault);
+    cleanups.push(() => bridge.dispose());
+
+    const service = new HostServiceImpl();
+    cleanups.push(() => service.onStop());
+    service.setCredentialsFetchClient(bridge.client);
+
+    try {
+      const created = await service.createTournament({
+        name: "Recover Open",
+        slug: "recover-open",
+        format: "bp",
+        presetId: "bp",
+        prelimRounds: 1,
+        directory: tmp,
+      });
+
+      // 1. Missing address -> NO_SERVICE_URL, then setting ballotsOrigin resumes automatically
+      await service.updateOnlineSettings({ ballotPortal: true });
+      expect((await service.pullNow()).pausedReason).toBe("NO_SERVICE_URL");
+
+      await service.updateOnlineSettings({ ballotsOrigin: "https://ballots.example.org" });
+      await vi.waitFor(async () => {
+        expect((await service.getSyncStatus()).pausedReason).toBe("NO_KEY");
+      });
+
+      // 2. Saving key + Pull now resumes from NO_KEY
+      await vault.set("tournamentKey", serverKey);
+      const activeAfterKey = await service.pullNow();
+      expect(activeAfterKey.active).toBe(true);
+      expect(activeAfterKey.hostNumber).toBe(1);
+
+      // 3. KEY_REVOKED pauses, then replacing key + Pull now recovers
+      serverMode = "revoked";
+      expect((await service.pullNow()).pausedReason).toBe("KEY_REVOKED");
+      serverMode = "normal";
+      expect((await service.pullNow()).active).toBe(true);
+
+      // 4. Key reissue raises storedHostNumber and clears host_id -> Pull now adopts 2 and persists in DB
+      serverKey = "tk_reissued_key_0123456789abcdef";
+      serverStoredHostNumber = 2;
+      serverHostId = null;
+      await vault.set("tournamentKey", serverKey);
+      const adoptedStatus = await service.pullNow();
+      expect(adoptedStatus.active).toBe(true);
+      expect(adoptedStatus.hostNumber).toBe(2);
+      expect((await service.status()).hostNumber).toBe(2);
+
+      // Reopen tournament: host_number 2 persisted in SQLite meta
+      const reopened = await service.openTournament(created.dbPath);
+      expect(reopened.hostNumber).toBe(2);
+      expect((await service.getSyncStatus()).hostNumber).toBe(2);
+
+      // 5. Replaced/read-only host must NEVER adopt a higher hostNumber
+      const db = (service as unknown as { engine: { database: any } }).engine.database;
+      db.prepare("INSERT INTO meta(key, value) VALUES ('replaced_by', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(
+        JSON.stringify({ hostNumber: 3, hostRank: 1, at: "2026-11-24T10:00:00.000Z", forkSeq: 0 }),
+      );
+      await service.openTournament(created.dbPath);
+      serverStoredHostNumber = 5;
+      serverHostId = null;
+      const replacedPull = await service.pullNow();
+      expect(replacedPull.active).toBe(false);
+      expect(replacedPull.pausedReason).toBe("HOST_STALE");
+      expect(replacedPull.hostNumber).toBe(2);
+      expect((await service.status()).hostNumber).toBe(2);
+    } finally {
+      if (prevEnv === undefined) {
+        delete process.env.SIMPLETAB_BALLOTS_URL;
+      } else {
+        process.env.SIMPLETAB_BALLOTS_URL = prevEnv;
+      }
+    }
+  });
+
+  it("enforces host-only/credentials.manage on closeOnlineBallots, refuses when final pull fails, closes online and stops polling", async () => {
+    vi.useFakeTimers();
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "simpletab-close-online-"));
+    tempDirs.push(tmp);
+
+    const calls: string[] = [];
+    let inboxFail = true;
+    let closeFail = false;
+
+    const service = new HostServiceImpl();
+    cleanups.push(() => service.onStop());
+    service.setClock(() => new Date("2026-11-24T20:00:00.000Z"));
+    service.setCredentialsFetchClient({
+      async fetch(_name, req) {
+        calls.push(`${req.method} ${req.path}`);
+        if (req.path.startsWith("/v1/host/inbox")) {
+          if (inboxFail) {
+            return {
+              status: 503,
+              headers: {},
+              body: JSON.stringify({ code: "INTERNAL", message: "Service offline" }),
+            };
+          }
+          return {
+            status: 200,
+            headers: {},
+            body: JSON.stringify({ schema: SCHEMA_VERSION, items: [], next: null, scanned: 0 }),
+          };
+        }
+        if (req.path.startsWith("/v1/status")) {
+          return { status: 200, headers: {}, body: JSON.stringify({ schema: SCHEMA_VERSION, items: [], shareLeft: 300 }) };
+        }
+        if (req.path === "/v1/host/close") {
+          if (closeFail) {
+            return { status: 500, headers: {}, body: JSON.stringify({ code: "INTERNAL", message: "Close error" }) };
+          }
+          return {
+            status: 200,
+            headers: {},
+            body: JSON.stringify({ schema: SCHEMA_VERSION, slug: "close-open", status: "closed" }),
+          };
+        }
+        return { status: 200, headers: {}, body: JSON.stringify({ schema: SCHEMA_VERSION }) };
+      },
+    });
+
+    const created = await service.createTournament({
+      name: "Close Open",
+      slug: "close-open",
+      format: "bp",
+      presetId: "bp",
+      prelimRounds: 1,
+      directory: tmp,
+    });
+    await service.updateOnlineSettings({
+      ballotsOrigin: "https://ballots.example.org",
+      ballotPortal: true,
+    });
+    // Wait for the automatic pull triggered by setting ballotsOrigin while portal is on.
+    await vi.waitFor(() => {
+      expect(calls.length).toBeGreaterThan(0);
+    });
+    calls.length = 0;
+
+    // Non-host-owner is refused
+    service.setLocalRole(BUILT_IN_ROLES.tab_director);
+    const nonOwner = await service.closeOnlineBallots();
+    expect(nonOwner.ok).toBe(false);
+    expect(calls).toEqual([]);
+    service.setLocalRole(BUILT_IN_ROLES.host_owner);
+
+    // Final pull fails -> refuse without calling /v1/host/close and mention submissions stay
+    const pullFailed = await service.closeOnlineBallots();
+    expect(pullFailed.ok).toBe(false);
+    if (!pullFailed.ok) {
+      expect(pullFailed.error).toContain("Service offline");
+      expect(pullFailed.error.toLowerCase()).toContain("stay in the service");
+    }
+    expect(calls.some((c) => c.includes("/v1/host/close"))).toBe(false);
+    expect((await service.getOnlineSettings()).ballotPortal).toBe(true);
+    expect((await service.getOnlineSettings()).closedAt).toBeUndefined();
+
+    // Pull succeeds, close endpoint fails -> keeps portal open / closedAt unset
+    inboxFail = false;
+    closeFail = true;
+    const closeFailed = await service.closeOnlineBallots();
+    expect(closeFailed.ok).toBe(false);
+    expect((await service.getOnlineSettings()).closedAt).toBeUndefined();
+
+    // Close succeeds -> remembers closedAt, switches portal off, stops polling permanently
+    closeFail = false;
+    calls.length = 0;
+    const closed = await service.closeOnlineBallots();
+    expect(closed).toEqual({
+      ok: true,
+      closedAt: "2026-11-24T20:00:00.000Z",
+      onlineSettings: expect.objectContaining({
+        ballotPortal: false,
+        closedAt: "2026-11-24T20:00:00.000Z",
+      }),
+    });
+    expect(calls).toContain("POST /v1/host/close");
+
+    // Reopening portal is refused once closed online
+    await expect(service.updateOnlineSettings({ ballotPortal: true })).rejects.toThrow(/closed/i);
+
+    // Advancing timers makes zero sync requests
+    const countAfterClose = calls.length;
+    await vi.advanceTimersByTimeAsync(IDLE_POLL_MS * 3);
+    expect(calls.length).toBe(countAfterClose);
+
+    // Local tournament remains unaffected and writable
+    const localEdit = await service.submit({
+      type: "institution.create",
+      payload: {
+        institution: { id: "inst-post-close", tournamentId: created.state.tournament.id, name: "Still Local", code: "SL" },
+      },
+    });
+    expect(localEdit.ok).toBe(true);
+
+    // Reopening tournament keeps closedAt and does not poll
+    await service.openTournament(created.dbPath);
+    expect((await service.getOnlineSettings()).closedAt).toBe("2026-11-24T20:00:00.000Z");
+    expect((await service.getSyncStatus()).enabled).toBe(false);
+    await vi.advanceTimersByTimeAsync(IDLE_POLL_MS * 2);
+    expect(calls.length).toBe(countAfterClose);
   });
 });

@@ -8,6 +8,7 @@ import {
 import { ballotModeFor } from "@simpletab/core/lib/ballots/result";
 import { isDrawPubliclyReleased } from "@simpletab/core/lib/draw/drawStatus";
 import { feedbackPathsForRound } from "@simpletab/core/lib/feedback/paths";
+import { selfCheckInError } from "@simpletab/core/lib/selfCheckIn";
 import {
   canSubmitParticipantFeedback,
   isFeedbackEnabledForRound,
@@ -296,8 +297,14 @@ export async function buildPermitUpload(
       forms.push("feedback");
     }
 
-    // Everyone may submit self check-in (service still checks round/deadline/preferences at apply).
-    forms.push("checkin");
+    if (
+      selfCheckInError(state.tournament.preferences, state.rounds, {
+        roundId: round.id,
+        available: true,
+      }) === null
+    ) {
+      forms.push("checkin");
+    }
 
     entries.push({
       lookupId: link.lookupId,

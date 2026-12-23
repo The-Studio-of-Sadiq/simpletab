@@ -70,6 +70,13 @@ What was decided, by whom, and why. The author is Golam Kuadir Khan Prince. Deci
 | No Workspace Trust dialog. The loading and reload screens show only SimpleTab's branding, never Electron's or Theia's. | Author | 2026-12-09 |
 | Creating a tournament saves every wizard choice **before** opening its folder, because opening a folder reloads the window. | Claude (bug found in the running app) | 2026-12-09 |
 | The first release is an **alpha**, published as a GitHub pre-release. Demo videos are attached to the release as assets, not committed to the repository. | Author (Claude chose the tag name `v0.1.0-alpha.1`) | 2026-12-14 |
+| AI apps connect through an MCP server in the CLI (`simpletab mcp`). It pairs with the AI role only, and every change is a proposal. | Author asked for the connector; Claude kept it to the existing proposal rule | 2026-12-23 |
+| The projector follows the draw's release, not the public website setting. | Claude, on the author's request to fix it | 2026-12-23 |
+| An online entry the rules refuse is set aside on the host with its reason, and the next entries continue. Temporary failures still stop the pull. | Claude (one refused check-in blocked every later ballot) | 2026-12-23 |
+| Amendment 9 (design section 7.2) is approved: the online service corrections and the AI connector. | Author | 2026-12-23 |
+| AI agents may also propose changes to teams, participants, motions, rooms and settings. | Author | 2026-12-23 |
+| Still closed to AI: roles and permissions, adjudicator scores, recalculating stored ballots, check-ins, conflicts, rounds, links, devices. The host keeps fields the AI cannot see when it edits a whole record. | Claude (security and data loss) | 2026-12-23 |
+| There is no default ballot service address; the host types it. | Claude (the key was being sent to an unregistered domain) | 2026-12-23 |
 
 ## Open questions (waiting for the author)
 

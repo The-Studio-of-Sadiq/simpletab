@@ -14,6 +14,7 @@ import {
 } from "../actions/proposals-actions";
 import type { PageNavigateHandler } from "../workflow/page-navigation";
 import { EmptyState } from "./empty-state";
+import { summarizeProposal, withoutSecrets } from "./proposal-changes";
 import { InlineOpError, type InlineOpErrorData } from "./inline-op-error";
 
 export interface ProposalsViewProps {
@@ -138,6 +139,39 @@ export const ProposalsView: React.FC<ProposalsViewProps> = ({
     }
   };
 
+  const renderChanges = (proposal: ProposalRecord): React.ReactNode => {
+    const { subject, changes } = summarizeProposal(state, proposal.op);
+    return (
+      <>
+        {subject !== undefined ? (
+          <p>{t("proposals.subject", { name: subject })}</p>
+        ) : null}
+        {changes === undefined ? null : changes.length === 0 ? (
+          <p className="simpletab-hint">{t("proposals.noChanges")}</p>
+        ) : (
+          <table className="simpletab-table">
+            <thead>
+              <tr>
+                <th scope="col">{t("proposals.changeField")}</th>
+                <th scope="col">{t("proposals.changeBefore")}</th>
+                <th scope="col">{t("proposals.changeAfter")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {changes.map((change) => (
+                <tr key={change.path}>
+                  <td>{change.path}</td>
+                  <td>{change.before ?? "—"}</td>
+                  <td>{change.after ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </>
+    );
+  };
+
   const renderDecisionControls = (
     proposal: ProposalRecord,
   ): React.ReactNode => {
@@ -239,9 +273,10 @@ export const ProposalsView: React.FC<ProposalsViewProps> = ({
                     time: new Date(proposal.createdAt).toLocaleString(),
                   })}
                 </p>
+                {renderChanges(proposal)}
                 <details>
                   <summary>{t("proposals.details")}</summary>
-                  <pre>{JSON.stringify(proposal.op.payload, null, 2)}</pre>
+                  <pre>{JSON.stringify(withoutSecrets(proposal.op.payload), null, 2)}</pre>
                 </details>
                 {canDecide ? (
                   renderDecisionControls(proposal)

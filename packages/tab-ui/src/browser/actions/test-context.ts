@@ -15,6 +15,7 @@ import type {
 } from "@simpletab/host/lib/common/credentials-protocol";
 import type {
   ArchiveStatus,
+  CloseOnlineBallotsResult,
   CreateDemoResult,
   CreateTournamentParams,
   CreateTournamentResult,
@@ -30,6 +31,8 @@ import type {
   PromoteParams,
   PublishStatus,
   QrReceiveResult,
+  RequestServiceKeyParams,
+  RequestServiceKeyResult,
   SubmitResult,
   SyncStatus,
 } from "@simpletab/host/lib/common/host-protocol";
@@ -99,6 +102,8 @@ export interface FakeStoreOptions {
   lastRoundOpSeqs?: Record<string, number>;
   fullCheckResult?: HostIntegrityCheckResult;
   pullNowResult?: SyncStatus;
+  requestServiceKeyResult?: RequestServiceKeyResult;
+  closeOnlineBallotsResult?: CloseOnlineBallotsResult;
   createDemoResult?: (directory: string) => CreateDemoResult;
   joinProgress?: (params: JoinHostParams) => JoinProgress;
   displayState?: ProjectedState | null;
@@ -113,6 +118,8 @@ export interface FakeStoreCalls {
   publishNow: number;
   archiveNow: number;
   onlineSettingsPatches: Partial<OnlineSettings>[];
+  requestServiceKeyParams: RequestServiceKeyParams[];
+  closeOnlineBallots: number;
   cancelLongIds: string[];
   enabledValues: boolean[];
   issuedRoleIds: string[];
@@ -186,6 +193,8 @@ export function fakeStore(
     publishNow: 0,
     archiveNow: 0,
     onlineSettingsPatches: [],
+    requestServiceKeyParams: [],
+    closeOnlineBallots: 0,
     cancelLongIds: [],
     enabledValues: [],
     issuedRoleIds: [],
@@ -261,6 +270,29 @@ export function fakeStore(
     updateOnlineSettings: async (patch: Partial<OnlineSettings>): Promise<OnlineSettings> => {
       calls.onlineSettingsPatches.push(patch);
       return { ...DEFAULT_ONLINE_SETTINGS, ...patch };
+    },
+    requestServiceKey: async (params: RequestServiceKeyParams): Promise<RequestServiceKeyResult> => {
+      calls.requestServiceKeyParams.push(params);
+      return (
+        options.requestServiceKeyResult ?? {
+          ok: true,
+          requestedAt: "2026-11-24T10:00:00.000Z",
+        }
+      );
+    },
+    closeOnlineBallots: async (): Promise<CloseOnlineBallotsResult> => {
+      calls.closeOnlineBallots += 1;
+      return (
+        options.closeOnlineBallotsResult ?? {
+          ok: true,
+          closedAt: "2026-11-24T20:00:00.000Z",
+          onlineSettings: {
+            ...DEFAULT_ONLINE_SETTINGS,
+            ballotPortal: false,
+            closedAt: "2026-11-24T20:00:00.000Z",
+          },
+        }
+      );
     },
     cancelLong: async (lockId: string): Promise<HostCancelLongResult> => {
       calls.cancelLongIds.push(lockId);
@@ -603,6 +635,8 @@ export function directRunner(
 export interface RunnerOptions {
   /** Fixed state, or a live getter so retries see fresh versions. */
   state: ProjectedState | null | (() => ProjectedState | null);
+  /** Optional host status for actions that inspect online settings. */
+  status?: HostStatus;
   submit: (request: OpRequest) => Promise<SubmitResult>;
   undo?: (seq: number) => Promise<SubmitResult>;
   cancelLong?: (lockId: string) => Promise<HostCancelLongResult | void>;
@@ -613,8 +647,10 @@ export interface RunnerOptions {
 export function runnerFor(options: RunnerOptions): ActionRunner {
   const getState =
     typeof options.state === "function" ? options.state : () => options.state;
+  const status: HostStatus = options.status ?? { open: false, locks: [] };
   const store = {
     getState,
+    getStatus: () => status,
     submit: options.submit,
     undo: options.undo ?? (async () => OK),
     cancelLong:

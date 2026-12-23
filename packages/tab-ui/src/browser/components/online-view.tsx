@@ -9,6 +9,7 @@ import {
 import * as React from "@theia/core/shared/react";
 import type { ActionRunner } from "../actions/action";
 import {
+  closeOnlineBallotsAction,
   updateOnlineSettingsAction,
   type CredentialActionResult,
 } from "../actions/credentials-actions";
@@ -24,6 +25,8 @@ export interface OnlineViewProps {
   status: HostStatus;
   run: ActionRunner;
   loadArchiveStatus?: () => Promise<ArchiveStatus>;
+  /** Asks the user to confirm permanently closing online ballots; tests pass a stub. */
+  confirmCloseOnline?: () => boolean;
   onNavigate?: PageNavigateHandler;
 }
 
@@ -36,6 +39,7 @@ export const OnlineView: React.FC<OnlineViewProps> = ({
   status,
   run,
   loadArchiveStatus = DEFAULT_LOAD_ARCHIVE_STATUS,
+  confirmCloseOnline = () => window.confirm(t("online.closeConfirm")),
   onNavigate,
 }) => {
   const baseId = React.useId();
@@ -44,8 +48,10 @@ export const OnlineView: React.FC<OnlineViewProps> = ({
   const canManageReleases = stateHasPermission(state, "releases.manage");
   const onlineSettings: OnlineSettings =
     status.onlineSettings ?? DEFAULT_ONLINE_SETTINGS;
+  const isClosedOnline = onlineSettings.closedAt !== undefined;
 
   const [onlineBusy, setOnlineBusy] = React.useState(false);
+  const [closingOnline, setClosingOnline] = React.useState(false);
   const [feedbackMessage, setFeedbackMessage] = React.useState<string | null>(
     null,
   );
@@ -57,6 +63,13 @@ export const OnlineView: React.FC<OnlineViewProps> = ({
   React.useEffect(() => {
     setCdnHostInput(onlineSettings.cdnHost ?? "");
   }, [onlineSettings.cdnHost]);
+
+  const [ballotsOriginInput, setBallotsOriginInput] = React.useState<string>(
+    onlineSettings.ballotsOrigin ?? "",
+  );
+  React.useEffect(() => {
+    setBallotsOriginInput(onlineSettings.ballotsOrigin ?? "");
+  }, [onlineSettings.ballotsOrigin]);
 
   const [accountIdInput, setAccountIdInput] = React.useState<string>(
     onlineSettings.cloudflareAccountId ?? "",
@@ -126,6 +139,13 @@ export const OnlineView: React.FC<OnlineViewProps> = ({
     await handleOnlinePatch({ cdnHost: cdnHostInput.trim().toLowerCase() });
   };
 
+  const handleSaveBallotsOrigin = async (
+    event: React.FormEvent,
+  ): Promise<void> => {
+    event.preventDefault();
+    await handleOnlinePatch({ ballotsOrigin: ballotsOriginInput.trim() });
+  };
+
   const handleSavePages = async (event: React.FormEvent): Promise<void> => {
     event.preventDefault();
     await handleOnlinePatch({
@@ -139,6 +159,34 @@ export const OnlineView: React.FC<OnlineViewProps> = ({
   ): Promise<void> => {
     event.preventDefault();
     await handleOnlinePatch({ githubRepo: githubRepoInput.trim() });
+  };
+
+  const handleCloseOnlineBallots = async (): Promise<void> => {
+    if (!status.open || isClosedOnline) {
+      return;
+    }
+    if (!confirmCloseOnline()) {
+      return;
+    }
+    setErrorMessage(null);
+    setFeedbackMessage(null);
+    setOnlineBusy(true);
+    setClosingOnline(true);
+    try {
+      const result = await run(closeOnlineBallotsAction, {});
+      if (!result.ok) {
+        reportFailure(result);
+        return;
+      }
+      setFeedbackMessage(
+        t("online.closedAt", { closedAt: result.closedAt ?? "" }),
+      );
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setClosingOnline(false);
+      setOnlineBusy(false);
+    }
   };
 
   return (
@@ -193,6 +241,7 @@ export const OnlineView: React.FC<OnlineViewProps> = ({
                 id={`${baseId}-ballot-portal`}
                 type="checkbox"
                 checked={onlineSettings.ballotPortal}
+                disabled={isClosedOnline}
                 onChange={(e) => {
                   void handleOnlinePatch({ ballotPortal: e.target.checked });
                 }}
@@ -334,7 +383,10 @@ export const OnlineView: React.FC<OnlineViewProps> = ({
             <div className="simpletab-actions">
               <input
                 id={`${baseId}-cdn-host`}
+                name="cdnHost"
                 type="text"
+                autoComplete="off"
+                spellCheck={false}
                 value={cdnHostInput}
                 placeholder={t("credentials.cdnHostPlaceholder")}
                 disabled={!status.open || onlineBusy}
@@ -352,6 +404,47 @@ export const OnlineView: React.FC<OnlineViewProps> = ({
               </button>
             </div>
             <p className="simpletab-hint">{t("credentials.cdnHostHint")}</p>
+          </form>
+
+          <form
+            className="simpletab-field"
+            onSubmit={(e) => {
+              void handleSaveBallotsOrigin(e);
+            }}
+          >
+            <label htmlFor={`${baseId}-ballots-origin`}>
+              {t("credentials.ballotsOriginLabel")}
+            </label>
+            <div className="simpletab-actions">
+              <input
+                id={`${baseId}-ballots-origin`}
+                name="ballotsOrigin"
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                aria-describedby={`${baseId}-ballots-origin-hint ${baseId}-ballots-origin-key-warn`}
+                value={ballotsOriginInput}
+                placeholder={t("credentials.ballotsOriginPlaceholder")}
+                disabled={!status.open || onlineBusy}
+                onChange={(e) => {
+                  setBallotsOriginInput(e.target.value);
+                }}
+              />
+              <button
+                type="submit"
+                className="theia-button secondary"
+                data-action={updateOnlineSettingsAction.id}
+                disabled={!status.open || onlineBusy}
+              >
+                {t("credentials.ballotsOriginSave")}
+              </button>
+            </div>
+            <p id={`${baseId}-ballots-origin-hint`} className="simpletab-hint">
+              {t("credentials.ballotsOriginHint")}
+            </p>
+            <p id={`${baseId}-ballots-origin-key-warn`} className="simpletab-hint">
+              {t("credentials.ballotsOriginKeyWarning")}
+            </p>
           </form>
 
           <form
@@ -436,6 +529,36 @@ export const OnlineView: React.FC<OnlineViewProps> = ({
             </div>
             <p className="simpletab-hint">{t("credentials.githubRepoHint")}</p>
           </form>
+        </div>
+      </section>
+
+      <section
+        className="simpletab-section"
+        aria-labelledby={`${baseId}-close-online-h`}
+      >
+        <h2 id={`${baseId}-close-online-h`} className="simpletab-subtitle">
+          {t("online.closeSectionTitle")}
+        </h2>
+        <p className="simpletab-hint">{t("online.closeSectionHint")}</p>
+        {onlineSettings.closedAt !== undefined ? (
+          <p className="simpletab-alert" role="status">
+            {t("online.closedAt", { closedAt: onlineSettings.closedAt })}
+          </p>
+        ) : null}
+        <div className="simpletab-actions">
+          <button
+            type="button"
+            className="theia-button secondary"
+            data-action={closeOnlineBallotsAction.id}
+            disabled={!status.open || onlineBusy || isClosedOnline}
+            onClick={() => {
+              void handleCloseOnlineBallots();
+            }}
+          >
+            {closingOnline
+              ? t("online.closingButton")
+              : t("online.closeButton")}
+          </button>
         </div>
       </section>
 

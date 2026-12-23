@@ -1,7 +1,7 @@
 # SimpleTab
 
 *   **Author:** Golam Kuadir Khan Prince
-*   **Status:** Approved (revision 3, approved by the author on 2026-11-21; amendment 1 on 2026-11-23 adds the permanent GitHub archive, section 10.1; amendment 2 on 2026-11-23 adds per-round ballot deadlines, section 8.1; amendment 3 on 2026-11-23 makes every online feature optional and non-blocking, section 1.1; amendment 4 on 2026-11-23 adds the 1000-team benchmark level, QR-only ballots and bubble-sheet ballots, sections 8.2 and 8.3; amendment 5 on 2026-11-24 splits the R2 archive into small parts to fit the free plan's 10 ms CPU limit, adds the inbox `scanned` position, and raises the default request share, sections 7, 7.1 and 13; amendment 6 on 2026-11-25 replaces the bundled Wrangler with Cloudflare's Pages upload API, section 10; amendment 7 on 2026-11-25 fixes the collaboration wire protocol and how staff devices run, section 4.1; amendment 8 on 2026-12-09 turns the screens into a guided workflow, section 11.1)
+*   **Status:** Approved (revision 3, approved by the author on 2026-11-21; amendment 1 on 2026-11-23 adds the permanent GitHub archive, section 10.1; amendment 2 on 2026-11-23 adds per-round ballot deadlines, section 8.1; amendment 3 on 2026-11-23 makes every online feature optional and non-blocking, section 1.1; amendment 4 on 2026-11-23 adds the 1000-team benchmark level, QR-only ballots and bubble-sheet ballots, sections 8.2 and 8.3; amendment 5 on 2026-11-24 splits the R2 archive into small parts to fit the free plan's 10 ms CPU limit, adds the inbox `scanned` position, and raises the default request share, sections 7, 7.1 and 13; amendment 6 on 2026-11-25 replaces the bundled Wrangler with Cloudflare's Pages upload API, section 10; amendment 7 on 2026-11-25 fixes the collaboration wire protocol and how staff devices run, section 4.1; amendment 8 on 2026-12-09 turns the screens into a guided workflow, section 11.1; amendment 9 on 2026-12-23 adds the AI connector and corrects the online service, section 7.2)
 *   **Date:** 2026-11-23
 *   **Predecessors:** [concepts_brief.md](concepts_brief.md), [review_report.md](review_report.md) (concept review), [design_review_report.md](design_review_report.md) (design review)
 
@@ -464,13 +464,13 @@ Permissions reuse CrabbyTab's 14 staff permissions and add new ones (Appendix C 
 
 Credentials are never part of the state.
 
-**AI actor.** The CLI pairs as a device with the AI role. An op it submits on draw, allocation, results, break or release becomes a `proposal`. A person with the needed permission accepts it, and the change is committed with `actorType: "ai"`, or rejects it. The UI warns whenever the integrated terminal is opened on the host itself.
+**AI actor.** The CLI pairs as a device with the AI role. An op it submits on draw, allocation, results, break or release (widened in section 7.2) becomes a `proposal`. A person with the needed permission accepts it, and the change is committed with `actorType: "ai"`, or rejects it. The UI warns whenever the integrated terminal is opened on the host itself.
 
 **Milestone steps (M6).** M6 is built in steps: (a) AI proposals on the host and the Proposals page; (b) the `simpletab` CLI in `packages/cli`; (c) the integrated terminal (`@theia/terminal`) with the host warning; (d) `npm run e2e:cli` and `docs/cli-and-ai.md`.
 
 **As built (M6 step a).**
 - The AI role is pairable from the Devices page. A device whose role is proposals-only acts with `actorType: "ai"`.
-- `packages/host/src/node/cli-server.ts` turns every change such a device submits into `proposal.create`. Only ops in the categories `draw`, `allocation`, `ballot` (results), `break` and `releases` can be proposed; anything else, and any `proposal.accept` / `proposal.reject`, is refused with a reason. A `proposal.create` the AI builds itself is checked by its inner op the same way. Undo is refused for the AI.
+- `packages/host/src/node/cli-server.ts` turns every change such a device submits into `proposal.create`. Only ops in the categories `draw`, `allocation`, `ballot` (results), `break` and `releases` can be proposed (widened in section 7.2); anything else, and any `proposal.accept` / `proposal.reject`, is refused with a reason. A `proposal.create` the AI builds itself is checked by its inner op the same way. Undo is refused for the AI.
 - Each role's view now carries `proposals`, with the proposed op projected for that role by `projectOp` (the changelog rule); a proposal whose op the role cannot see is left out, and Display sees none.
 - Deviation: the `proposal.accept` entry is recorded as the person who accepted it (`actorType: "human"`), not as the AI. Its payload keeps `proposedBy` with `actorType: "ai"`, so the changelog shows both who suggested and who approved the change.
 - The Proposals page lists pending proposals (oldest first) with Accept, Reject and an optional reason, then decided ones. The nav button shows the pending count.
@@ -555,6 +555,19 @@ The shared service is an inbox and a validator. It never decides outcomes.
 **Inbox position (amendment 5).** Each inbox page carries `scanned`, the highest submission rowid the service examined. The host starts its next pull there, so a quiet host does not re-read other tournaments' rows on every pull (without it, 15 tournaments whose rounds start 6 minutes apart would read about 10.6 million rows a day, twice the free limit). The position is kept only on the host, so moving it costs no service writes, and it moves only after a pull that applied cleanly. The service finds a host by key through an index on `key_hash`, written only when a key is approved, reissued or revoked.
 
 **Admin page** (`/admin`, protected by Cloudflare Access): approve, revoke or reissue keys; set shares; view usage and storage; add a second admin.
+
+**7.2 Corrections from the first full local run (amendment 9, approved by the author on 2026-12-23).**
+
+- **Service address.** There is no built-in default. The host owner types the address on the Online page: HTTPS only, except a loopback address for local tests.
+- **Key request.** The host asks for its key from the Credentials page. The contact is sent to the service and not stored by the host.
+- **Admin sign-in.** The Worker verifies the Cloudflare Access token (signature, issuer, audience, expiry) and refuses everyone while Access is not configured. The plain e-mail header is never trusted.
+- **Key reissue.** `HOST_STALE` carries `unclaimed: true` while no laptop has claimed the reissued key. Only then does the host adopt the stored number and retry once (section 4, step 9).
+- **Refused entries.** An inbox entry the rules refuse is set aside in the host's database with its reason, shown on the Status page with "Try again" and "Dismiss", and acknowledged. Temporary failures still stop the pull.
+- **Check-in form.** The permit and the phone page offer it only while self check-in is allowed.
+- **Closing.** "Close online ballots" on the Online page makes a last pull, then calls `POST /v1/host/close`.
+- **Phone page cache.** The shell is cached under a name derived from its content, so a deployment reaches phones.
+- **AI connector.** `simpletab mcp` (`packages/cli`) offers status, read, change types, propose and list proposals over MCP. It refuses human roles and cannot accept, reject or undo.
+- **What AI may propose** (author's decision, 2026-12-23). Teams, participants, motions, rooms and settings, besides the five areas in section 6. `roles.update`, `adjudicator.update_scores` and `settings.resave_ballots` stay closed. A whole-record update keeps the fields the AI cannot see and is tied to the record's version. The Proposals page lists each changed field, now and proposed.
 
 ### 8. Private links, round bundles and phone forms
 
@@ -1373,7 +1386,7 @@ Gates are changed only by `draw.*` release ops, `motion.set_round_status`, `rele
 | Equity | `conflicts.view`, `conflicts.edit` |
 | Tab assistant | `results.enter`, `results.confirm_others`, `ballots.intake`, `feedback.enter`, `checkins.edit`, `participants.edit`, `draw.display`, `motions.display` |
 | Display | none (released data only) |
-| AI | proposals only, for draw, allocation, results, break and release ops, plus read access as granted (by default the Adjudication core read set, without `feedback.view`) |
+| AI | proposals only, for draw, allocation, results, break, release, participant, motion, venue and settings ops (exceptions in section 7.2), plus read access as granted (by default the Adjudication core read set, without `feedback.view`) |
 | Custom | any set; CrabbyTab's `ballot_desk`, `check_in_desk` and `feedback_desk` are shipped as presets |
 
 ## Appendix D: Storage schemas

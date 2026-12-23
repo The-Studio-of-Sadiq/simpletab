@@ -1,7 +1,7 @@
 /** The `simpletab` usage text, shared by `--help`, `help` and the no-arguments error. */
 
-/** The areas `show` accepts, canonical names only (aliases are listed in `AREA_ALIASES`). */
-export const AREA_NAMES: readonly string[] = [
+/** The areas `show` and `simpletab_read` accept, canonical names only (aliases are listed in `AREA_ALIASES`). */
+export const AREA_LIST = [
   "tournament",
   "rounds",
   "teams",
@@ -15,7 +15,11 @@ export const AREA_NAMES: readonly string[] = [
   "break",
   "proposals",
   "state",
-];
+] as const;
+
+export type AreaName = (typeof AREA_LIST)[number];
+
+export const AREA_NAMES: readonly string[] = AREA_LIST;
 
 export function usageText(): string {
   return `simpletab — pair with a SimpleTab tournament host, read its state and propose changes
@@ -29,6 +33,7 @@ Usage:
   simpletab proposals list [--all]
   simpletab proposals accept <id>
   simpletab proposals reject <id> [--reason <text>]
+  simpletab mcp
   simpletab help
 
 Options (allowed anywhere):

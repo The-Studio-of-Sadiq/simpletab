@@ -126,7 +126,24 @@ export function parsePublicSiteIndex(input: unknown, path = "site"): Result<Publ
     errors.push(`${path}.headHash: must be 64 lowercase hex characters`);
   }
   if (input.headsUrl !== undefined) {
-    if (typeof input.headsUrl !== "string" || !input.headsUrl.startsWith("https://")) {
+    let validHeadsUrl = false;
+    if (typeof input.headsUrl === "string") {
+      try {
+        const parsed = new URL(input.headsUrl);
+        const isLocal =
+          parsed.protocol === "http:" &&
+          (parsed.hostname === "localhost" ||
+            parsed.hostname === "127.0.0.1" ||
+            parsed.hostname === "[::1]");
+        validHeadsUrl =
+          (parsed.protocol === "https:" || isLocal) &&
+          parsed.username === "" &&
+          parsed.password === "";
+      } catch {
+        validHeadsUrl = false;
+      }
+    }
+    if (!validHeadsUrl) {
       errors.push(`${path}.headsUrl: must be an https:// URL`);
     }
   }

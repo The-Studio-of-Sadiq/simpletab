@@ -7,17 +7,31 @@ import type { Role } from "@simpletab/core/permissions";
  * when its role is proposals-only (the built-in AI role), every change it sends is turned into a
  * `proposal.create` here, and a person with the needed permission accepts or rejects it.
  *
- * The AI may propose only draw, allocation, results, break and release changes. Anything else is
- * refused with a reason rather than silently dropped.
+ * The AI may propose changes in the categories below. Anything else is refused with a reason
+ * rather than silently dropped.
  */
 
-/** Op categories the AI may propose (design Appendix C, AI role). `ballot` is the results area. */
+/** `ballot` is the results area. */
 export const AI_PROPOSABLE_CATEGORIES: ReadonlySet<string> = new Set([
   "draw",
   "allocation",
   "ballot",
   "break",
   "releases",
+  "participants",
+  "motions",
+  "venues",
+  "tournament",
+]);
+
+/** Changes that remain person-only even when wrapped in proposal.create. */
+export const AI_REFUSED_CHANGE_TYPES: ReadonlyMap<
+  string,
+  { category: "participants" | "tournament"; reason: string }
+> = new Map([
+  ["roles.update", { category: "tournament", reason: "Role permissions determine who may do what and can only be changed by a person." }],
+  ["adjudicator.update_scores", { category: "participants", reason: "Adjudicator scores are hidden from the AI by design." }],
+  ["settings.resave_ballots", { category: "tournament", reason: "This rewrites stored results and cannot be undone." }],
 ]);
 
 export function isProposalsOnly(role: Role): boolean {
@@ -61,11 +75,18 @@ export function wrapAsProposal(
   if (definition === undefined) {
     return { ok: false, errors: [`Unknown change: ${inner.type}.`] };
   }
+  const refusalReason = AI_REFUSED_CHANGE_TYPES.get(inner.type);
+  if (refusalReason !== undefined) {
+    return {
+      ok: false,
+      errors: [`The AI cannot propose ${inner.type}: ${refusalReason.reason}`],
+    };
+  }
   if (!AI_PROPOSABLE_CATEGORIES.has(definition.category)) {
     return {
       ok: false,
       errors: [
-        `The AI can only propose changes to the draw, allocation, results, break and releases; ${inner.type} is not one of them.`,
+        `The AI can only propose changes to the draw, allocation, results, break, releases, participants, motions, venues and tournament settings; ${inner.type} is not one of them.`,
       ],
     };
   }

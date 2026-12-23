@@ -113,6 +113,9 @@ export class SimpleTabStatusWidget extends ReactWidget {
     return snapshot.error === null ? snapshot.status : null;
   }
 
+  private readonly loadPublishStatus = () => this.store.getPublishStatus();
+  private readonly loadArchiveStatus = () => this.store.getArchiveStatus();
+
   protected override render(): React.ReactNode {
     const snapshot = this.store.getSnapshot();
     const device = snapshot.status.device;
@@ -130,6 +133,8 @@ export class SimpleTabStatusWidget extends ReactWidget {
         onRefresh={() => this.refresh()}
         run={this.run}
         canPullNow={true}
+        loadPublishStatus={this.loadPublishStatus}
+        loadArchiveStatus={this.loadArchiveStatus}
       />
       </>
     );

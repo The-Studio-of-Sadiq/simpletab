@@ -33,6 +33,7 @@ export {
   ROLE_TO_LETTER,
   buildLinkUrl,
   newLink,
+  newLinkCredentials,
   parseLink,
   type BuildLinkUrlParams,
   type GeneratedLink,

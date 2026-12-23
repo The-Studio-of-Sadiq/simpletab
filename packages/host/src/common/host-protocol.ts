@@ -59,6 +59,7 @@ export type SyncPausedReason =
   | "OFF"
   | "QR_ONLY"
   | "INTEGRITY_FAILED"
+  | "NO_SERVICE_URL"
   | "NO_KEY"
   | "HOST_STALE"
   | "KEY_REVOKED"
@@ -70,6 +71,14 @@ export interface SyncStatus {
   active: boolean;
   pausedReason?: SyncPausedReason;
   pausedDetail?: string;
+  stuckOn?: {
+    rowid: number;
+    submissionId: string;
+    code: string;
+    errors: string[];
+  };
+  setAsideCount?: number;
+  setAsideSubmissions?: SetAsideSubmissionSummary[];
   storedHostNumber?: number;
   hostNumber: number;
   ackedThrough: number;
@@ -82,6 +91,15 @@ export interface SyncStatus {
   clockSkewWarning?: boolean;
   consecutiveFailures: number;
   nextPollAt?: string;
+}
+
+export interface SetAsideSubmissionSummary {
+  submissionId: string;
+  type: string;
+  roundId: string;
+  participantName?: string;
+  receivedAt: string;
+  reasons: string[];
 }
 
 export interface OnlineSettings {
@@ -102,6 +120,8 @@ export interface OnlineSettings {
   githubRepo?: string;
   /** Follow each live publish with an archive commit, at most one every 10 minutes (off by default). */
   githubArchiveMirror?: boolean;
+  /** ISO 8601 UTC timestamp when online ballots were permanently closed via `/v1/host/close`. */
+  closedAt?: string;
 }
 
 export const DEFAULT_ONLINE_SETTINGS: Readonly<OnlineSettings> = {
@@ -408,6 +428,19 @@ export interface OpUndoInfo {
   blockingSeqs: number[];
 }
 
+export interface RequestServiceKeyParams {
+  contact: string;
+  note?: string;
+}
+
+export type RequestServiceKeyResult =
+  | { ok: true; requestedAt: string }
+  | { ok: false; error: string };
+
+export type CloseOnlineBallotsResult =
+  | { ok: true; closedAt: string; onlineSettings: OnlineSettings }
+  | { ok: false; error: string };
+
 export interface HostService extends RpcServer<HostServiceClient> {
   status(): Promise<HostStatus>;
   openTournament(dbPath: string): Promise<HostStatus>;
@@ -422,8 +455,12 @@ export interface HostService extends RpcServer<HostServiceClient> {
   runFullCheck(): Promise<HostIntegrityCheckResult>;
   getOnlineSettings(): Promise<OnlineSettings>;
   updateOnlineSettings(patch: Partial<OnlineSettings>): Promise<OnlineSettings>;
+  requestServiceKey(params: RequestServiceKeyParams): Promise<RequestServiceKeyResult>;
+  closeOnlineBallots(): Promise<CloseOnlineBallotsResult>;
   getSyncStatus(): Promise<SyncStatus>;
   pullNow(): Promise<SyncStatus>;
+  retrySetAsideSubmission(submissionId: string): Promise<SyncStatus>;
+  dismissSetAsideSubmission(submissionId: string): Promise<SyncStatus>;
   publishNow(): Promise<PublishStatus>;
   getPublishStatus(): Promise<PublishStatus>;
   /** Device mode (design section 4.1): join another host as a staff device. */

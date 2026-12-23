@@ -70,7 +70,7 @@
   "results.qrInputPlaceholder": "স্বাক্ষরিত QR টেক্সট কোড এখানে পেস্ট করুন…",
   "results.qrImportButton": "QR ব্যালট আমদানি করুন",
   "results.qrEmptyError": "প্রথমে একটি QR ব্যালট টেক্সট কোড পেস্ট করুন।",
-  "results.qrNeedsPrivateLinks": "QR আমদানির জন্য প্রাইভেট লিংক (M3) প্রয়োজন।",
+  "results.qrNeedsPrivateLinks": "QR আমদানির জন্য প্রাইভেট লিংক প্রয়োজন।",
   "results.qrDecodeFailed": "QR ব্যালট ডিকোড করা যায়নি।",
   "results.qrNoMatchingKey": "এই QR ব্যালট সিগনেচারের সাথে কোনো অংশগ্রহণকারীর লিংকের গোপন তথ্য মেলেনি।",
   "results.qrWrongTournament": "QR ব্যালটটি \"{slug}\" টুর্নামেন্টের, এই টুর্নামেন্টের নয়।",
@@ -129,5 +129,6 @@
   "results.reopenRoundButton": "রাউন্ড পুনরায় খুলুন",
   "results.reopenOverrideReasonLabel": "নিয়ম ওভাররাইডের কারণ (পরবর্তী রাউন্ডের ড্র তৈরি হয়ে থাকলে প্রয়োজন)",
   "results.reopenOverrideReasonPlaceholder": "এই রাউন্ড পুনরায় খোলার কারণ",
+  "results.setAsideWarning": "সতর্কতা: {count}টি অনলাইন জমা প্রত্যাখ্যান করে আলাদা রাখা হয়েছে। স্ট্যাটাস পাতায় সেগুলো পর্যালোচনা করুন।",
   "results.roundCancelledNote": "এই রাউন্ডটি বাতিল করা হয়েছে।"
 }

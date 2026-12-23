@@ -14,9 +14,13 @@ import { ProjectorControlView } from "./projector-control-view";
 import { ProjectorView } from "./projector-view";
 
 function makeTournamentFixture(options: {
-  drawStatus: "draft" | "released";
+  drawStatus: "draft" | "locked" | "teams_released" | "released";
   motionsStatus: "not_released" | "info_slides_released" | "motions_released";
   adjudicatorsRevealed: boolean;
+  publicDraw?: boolean;
+  publicDrawMode?: "off" | "current" | "all";
+  cancelled?: boolean;
+  projectAsDisplay?: boolean;
 }): ProjectedState {
   const raw: TournamentState = {
     tournament: {
@@ -40,7 +44,10 @@ function makeTournamentFixture(options: {
         drawRule: "power_paired",
         sideAllocationRule: "balanced",
         ballotDoubleEntry: false,
-        publicDraw: true,
+        publicDraw: options.publicDraw ?? true,
+        ...(options.publicDrawMode !== undefined
+          ? { publicDrawMode: options.publicDrawMode }
+          : {}),
         publicResults: true,
         publicStandings: true,
         publicMotions: true,
@@ -95,6 +102,7 @@ function makeTournamentFixture(options: {
         drawType: "random",
         drawStatus: options.drawStatus,
         adjudicatorsRevealed: options.adjudicatorsRevealed,
+        ...(options.cancelled !== undefined ? { cancelled: options.cancelled } : {}),
         feedbackWeight: 1,
         silent: false,
         motionsStatus: options.motionsStatus,
@@ -181,6 +189,15 @@ function makeTournamentFixture(options: {
     versions: {},
   };
 
+  if (options.projectAsDisplay === false) {
+    return {
+      ...raw,
+      seq: 1,
+      roleId: BUILT_IN_ROLES.tab_director.id,
+      permissions: [...BUILT_IN_ROLES.tab_director.permissions],
+      versions: {},
+    };
+  }
   const projected = project(raw, BUILT_IN_ROLES.display);
   return {
     ...projected,
@@ -327,5 +344,62 @@ describe("ProjectorView & ProjectorControlView", () => {
     expect(run).toHaveBeenCalledWith(resetProjectorCountdownAction, {
       durationSeconds: 900,
     });
+  });
+
+  it("shows released draws even when publicDraw is false and publicDrawMode is off (e.g. WUDC), keeping panels gated on adjudicatorsRevealed", () => {
+    const releasedNoPanel = makeTournamentFixture({
+      drawStatus: "released",
+      motionsStatus: "not_released",
+      adjudicatorsRevealed: false,
+      publicDraw: false,
+      publicDrawMode: "off",
+    });
+    const { container, rerender } = render(
+      <ProjectorView displayState={releasedNoPanel} control={DEFAULT_PROJECTOR_CONTROL} nowMs={0} />,
+    );
+
+    expect(screen.queryByText("Draw not yet released.")).toBeNull();
+    expect(screen.getByText("Hall 101")).toBeTruthy();
+    expect(screen.getByText("Oxford A")).toBeTruthy();
+    expect(container.textContent).not.toContain("Chair Judge");
+
+    const releasedWithPanel = makeTournamentFixture({
+      drawStatus: "released",
+      motionsStatus: "not_released",
+      adjudicatorsRevealed: true,
+      publicDraw: false,
+      publicDrawMode: "off",
+      projectAsDisplay: false,
+    });
+    rerender(
+      <ProjectorView displayState={releasedWithPanel} control={DEFAULT_PROJECTOR_CONTROL} nowMs={0} />,
+    );
+    expect(screen.getByText(/Chair Judge \(Chair\), Wing Judge/)).toBeTruthy();
+  });
+
+  it("keeps unreleased, teams-only, and cancelled draws hidden when publicDrawMode is off", () => {
+    for (const patch of [
+      { drawStatus: "locked" as const },
+      { drawStatus: "teams_released" as const },
+      { drawStatus: "released" as const, cancelled: true },
+    ]) {
+      const state = makeTournamentFixture({
+        drawStatus: patch.drawStatus,
+        motionsStatus: "not_released",
+        adjudicatorsRevealed: true,
+        publicDraw: false,
+        publicDrawMode: "off",
+        cancelled: patch.cancelled,
+        projectAsDisplay: false,
+      });
+      const { container, unmount } = render(
+        <ProjectorView displayState={state} control={DEFAULT_PROJECTOR_CONTROL} nowMs={0} />,
+      );
+      expect(screen.getByText("Draw not yet released.")).toBeTruthy();
+      expect(container.textContent).not.toContain("Hall 101");
+      expect(container.textContent).not.toContain("Oxford A");
+      expect(container.textContent).not.toContain("Chair Judge");
+      unmount();
+    }
   });
 });

@@ -141,6 +141,7 @@ export {
   ServiceClient,
   readHostIdentity,
   type AckResponse,
+  type CloseTournamentResponse,
   type HeadResponse,
   type HostIdentity,
   type KeyRequestResponse,

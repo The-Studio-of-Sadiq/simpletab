@@ -14,8 +14,8 @@ import { defineAction } from "./action";
 export const LINKS_PAGE = "simpletab-links-widget";
 
 export interface RegenerateLinksInput {
-  cdnHost: string;
-  ballotsOrigin: string;
+  cdnHost?: string;
+  ballotsOrigin?: string;
   force: boolean;
 }
 
@@ -27,8 +27,8 @@ export function buildRegenerateLinksRequest(
     type: "private_urls.regenerate" as const,
     payload: buildPrivateUrlsRegeneratePayload(
       state,
-      input.cdnHost,
-      input.ballotsOrigin,
+      input.cdnHost ?? "",
+      input.ballotsOrigin ?? "",
       input.force,
     ),
   };
@@ -46,11 +46,16 @@ function makeLinksAction(
     page: LINKS_PAGE,
     isEnabled: (snapshot) => {
       const state = snapshot.state;
+      const online = snapshot.status.onlineSettings;
+      const qrOnly = online?.ballotCollection === "qr_only";
+      const cdnValid = isValidCdnHost(online?.cdnHost?.trim() ?? "");
+      const ballotsValid =
+        resolveBallotsOrigin(online?.ballotsOrigin) !== undefined;
       return (
         state !== null &&
         stateHasPermission(state, "links.manage") &&
         collectParticipantTargets(state).length > 0 &&
-        isValidCdnHost(snapshot.status.onlineSettings?.cdnHost?.trim() ?? "") &&
+        (qrOnly || (cdnValid && ballotsValid)) &&
         (!force || (state.links?.length ?? 0) > 0)
       );
     },
@@ -58,8 +63,13 @@ function makeLinksAction(
       const state = ctx.store.getState();
       const status = ctx.store.getStatus();
       if (state === null || !stateHasPermission(state, "links.manage")) return undefined;
-      const cdnHost = status.onlineSettings?.cdnHost?.trim() ?? "";
-      if (!isValidCdnHost(cdnHost)) return undefined;
+      const online = status.onlineSettings;
+      const qrOnly = online?.ballotCollection === "qr_only";
+      const cdnHost = online?.cdnHost?.trim() ?? "";
+      const ballotsOrigin = resolveBallotsOrigin(online?.ballotsOrigin);
+      if (!qrOnly && (!isValidCdnHost(cdnHost) || ballotsOrigin === undefined)) {
+        return undefined;
+      }
       // The page regenerates without asking; replacing every live link is confirmed here.
       if (confirm) {
         const confirmed = await ctx.prompts.confirm(
@@ -68,15 +78,26 @@ function makeLinksAction(
         );
         if (!confirmed) return undefined;
       }
-      return { cdnHost, ballotsOrigin: resolveBallotsOrigin(status.onlineSettings?.ballotsOrigin), force };
+      return { cdnHost, ballotsOrigin: ballotsOrigin ?? "", force };
     },
     run: async (ctx, args) => {
       const state = ctx.store.getState();
       if (state === null || !stateHasPermission(state, "links.manage")) {
         return { ok: false, code: "INVALID", errors: [t("links.restrictedBody")] };
       }
-      if (!isValidCdnHost(args.cdnHost)) {
-        return { ok: false, code: "INVALID", errors: [t("links.missingCdnHost")] };
+      const qrOnly =
+        ctx.store.getStatus?.().onlineSettings?.ballotCollection === "qr_only";
+      if (!qrOnly) {
+        if (!isValidCdnHost(args.cdnHost ?? "")) {
+          return { ok: false, code: "INVALID", errors: [t("links.missingCdnHost")] };
+        }
+        if (resolveBallotsOrigin(args.ballotsOrigin) === undefined) {
+          return {
+            ok: false,
+            code: "INVALID",
+            errors: [t("links.missingBallotsOrigin")],
+          };
+        }
       }
       if (collectParticipantTargets(state).length === 0) {
         return { ok: false, code: "INVALID", errors: [t("links.noParticipants")] };

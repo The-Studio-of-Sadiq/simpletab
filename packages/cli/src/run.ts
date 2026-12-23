@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { OpRequest, ProposalRecord, RecordKey } from "@simpletab/core/ops";
+import type { OpRequest, RecordKey } from "@simpletab/core/ops";
 import { CollabClient, type CollabPairOptions, type CollabPairResult } from "../../host/src/node/collab/device-client";
 import { generateSelfSignedCertificate } from "../../host/src/node/collab/tls";
 import type { ProjectedState, SubmitResult } from "../../host/src/common/host-protocol";
@@ -18,16 +18,23 @@ import {
   type GlobalOptions,
   type ParsedCommand,
 } from "./args";
-import { awaitConnection, type RemoteHooks, type RemoteLike } from "./session";
+import { serveMcpStdio } from "./mcp";
+import {
+  buildStatusView,
+  describeError,
+  filterByRound,
+  listProposals,
+  proposalView,
+  selectArea,
+  withRemoteSession,
+  type PairingStoreLike,
+  type RemoteHooks,
+  type RemoteLike,
+} from "./session";
 import { AREA_NAMES, usageText } from "./usage";
 
-/** Only these methods of `PairingStore` are needed; a fake can stand in for it in tests. */
-export interface PairingStoreLike {
-  readonly directory: string;
-  load(): StoredPairing | undefined;
-  save(pairing: StoredPairing): void;
-  clear(): void;
-}
+export type { PairingStoreLike } from "./session";
+export { filterByRound, proposalView, selectArea };
 
 /** Everything `run` needs from the outside world. Commands never call Node or the network directly. */
 export interface CliContext {
@@ -71,15 +78,11 @@ const AREA_ALIASES: Readonly<Record<string, string>> = {
 const PAIR_CODE_DIGITS = 8;
 const MAX_DEVICE_NAME_LENGTH = 60;
 
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function writeJson(ctx: CliContext, value: unknown): void {
   ctx.stdout(JSON.stringify(value, null, 2));
 }
 
-function resolvedDir(option: string | undefined): string {
+export function resolvedDir(option: string | undefined): string {
   if (option !== undefined) return option;
   const override = process.env.SIMPLETAB_CLI_DIR;
   if (override !== undefined && override.trim().length > 0) return override;
@@ -95,13 +98,6 @@ function requirePairing(ctx: CliContext, store: PairingStoreLike): StoredPairing
   return pairing;
 }
 
-/** The host told this device it was removed: its stored pairing is no longer valid. */
-function reportRemoved(ctx: CliContext, store: PairingStoreLike): number {
-  store.clear();
-  ctx.stderr("The host removed this device. Its pairing has been cleared. Run `simpletab pair` again.");
-  return 3;
-}
-
 async function withRemote(
   ctx: CliContext,
   store: PairingStoreLike,
@@ -109,24 +105,18 @@ async function withRemote(
   options: GlobalOptions,
   task: (remote: RemoteLike, state: ProjectedState) => Promise<number> | number,
 ): Promise<number> {
-  let removed = false;
-  const remote = ctx.openRemote(pairing, { onRemoved: () => { removed = true; } });
-  try {
-    // Submitting before a snapshot arrives only queues the op in memory, which is lost on exit.
-    const outcome = await awaitConnection(remote, {
-      timeoutMs: options.timeoutSeconds * 1000,
-      isRemoved: () => removed,
-    });
-    if (outcome.kind === "removed") return reportRemoved(ctx, store);
-    if (outcome.kind === "unreachable") {
-      ctx.stderr(`Cannot reach the host within ${options.timeoutSeconds} seconds. Check that it is on and allows devices.`);
-      return 3;
-    }
-    const code = await task(remote, outcome.state);
-    return removed ? reportRemoved(ctx, store) : code;
-  } finally {
-    remote.stop();
+  const outcome = await withRemoteSession({
+    openRemote: ctx.openRemote,
+    store,
+    pairing,
+    timeoutSeconds: options.timeoutSeconds,
+    task,
+  });
+  if (!outcome.ok) {
+    ctx.stderr(outcome.message);
+    return 3;
   }
+  return outcome.value;
 }
 
 function pairRefusalExit(reason: string): number {
@@ -210,10 +200,6 @@ function runLeave(args: string[], ctx: CliContext, store: PairingStoreLike): num
   return 0;
 }
 
-function proposalCount(state: ProjectedState): number {
-  return (state.proposals ?? []).filter((proposal) => proposal.status === "pending").length;
-}
-
 async function runStatus(
   args: string[],
   ctx: CliContext,
@@ -225,49 +211,9 @@ async function runStatus(
   const pairing = requirePairing(ctx, store);
   if (pairing === null) return 3;
   return withRemote(ctx, store, pairing, options, (_remote, state) => {
-    writeJson(ctx, {
-      url: pairing.url,
-      deviceName: pairing.deviceName,
-      role: {
-        id: pairing.role.id,
-        name: pairing.role.name,
-        proposalsOnly: pairing.role.proposalsOnly === true,
-      },
-      connected: true,
-      seq: state.seq,
-      tournament: { name: state.tournament.name, slug: state.tournament.slug },
-      pendingProposals: proposalCount(state),
-    });
+    writeJson(ctx, buildStatusView(pairing, state));
     return 0;
   });
-}
-
-/** Only array areas can be narrowed to a round; a whole-state view is printed unchanged. */
-function filterByRound(value: unknown, round: string | undefined): unknown {
-  if (round === undefined || !Array.isArray(value)) return value;
-  return value.filter((item) => {
-    if (typeof item !== "object" || item === null || Array.isArray(item)) return false;
-    const record: Record<string, unknown> = item;
-    return record["roundId"] === round;
-  });
-}
-
-function selectArea(state: ProjectedState, area: string): unknown {
-  switch (area) {
-    case "tournament": return state.tournament;
-    case "rounds": return state.rounds;
-    case "teams": return state.teams;
-    case "adjudicators": return state.adjudicators;
-    case "institutions": return state.institutions;
-    case "venues": return state.venues;
-    case "draw": return state.debates;
-    case "motions": return state.motions;
-    case "results": return state.ballots;
-    case "feedback": return state.feedback;
-    case "break": return state.breakCategories;
-    case "proposals": return state.proposals ?? [];
-    default: return state;
-  }
 }
 
 async function runShow(
@@ -388,19 +334,6 @@ async function runOp(
   );
 }
 
-function proposalView(proposal: ProposalRecord): Record<string, unknown> {
-  return {
-    id: proposal.id,
-    status: proposal.status,
-    type: proposal.op.type,
-    payload: proposal.op.payload,
-    proposedBy: proposal.proposedBy.ref,
-    createdAt: proposal.createdAt,
-    ...(proposal.resolvedBy !== undefined ? { resolvedBy: proposal.resolvedBy } : {}),
-    ...(proposal.reason !== undefined ? { reason: proposal.reason } : {}),
-  };
-}
-
 async function runProposals(
   args: string[],
   ctx: CliContext,
@@ -419,11 +352,7 @@ async function runProposals(
     const pairing = requirePairing(ctx, store);
     if (pairing === null) return 3;
     return withRemote(ctx, store, pairing, options, (_remote, state) => {
-      const proposals = (state.proposals ?? [])
-        .filter((proposal) => all || proposal.status === "pending")
-        .slice()
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-      writeJson(ctx, proposals.map(proposalView));
+      writeJson(ctx, listProposals(state, all));
       return 0;
     });
   }
@@ -454,6 +383,23 @@ async function runProposals(
         },
       };
   return withRemote(ctx, store, pairing, options, (remote) => submitAndReport(ctx, remote, op, false));
+}
+
+async function runMcp(
+  args: string[],
+  ctx: CliContext,
+  store: PairingStoreLike,
+  options: GlobalOptions,
+): Promise<number> {
+  const parsed = parseCommandArgs(args, { valueFlags: [], booleanFlags: [] });
+  expectPositionals(parsed, 0, "simpletab mcp");
+  await serveMcpStdio({
+    store,
+    openRemote: ctx.openRemote,
+    timeoutSeconds: options.timeoutSeconds,
+    stderr: ctx.stderr,
+  });
+  return 0;
 }
 
 /**
@@ -497,6 +443,7 @@ export async function run(argv: string[], ctx: CliContext): Promise<number> {
       case "show": return await runShow(rest, ctx, store, split.options);
       case "op": return await runOp(rest, ctx, store, split.options);
       case "proposals": return await runProposals(rest, ctx, store, split.options);
+      case "mcp": return await runMcp(rest, ctx, store, split.options);
       default:
         throw new UsageError(`Unknown command "${command}".\n${usageText()}`);
     }

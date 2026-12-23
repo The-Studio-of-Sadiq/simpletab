@@ -1,6 +1,7 @@
 import type { PublicChainItem } from "@simpletab/core/changelog";
 import type { OpRequest } from "@simpletab/core/ops";
 import type {
+  CloseOnlineBallotsResult,
   CreateDemoResult,
   ArchiveStatus,
   CreateTournamentParams,
@@ -20,6 +21,8 @@ import type {
   StateChangedEvent,
   SubmitResult,
   PublishStatus,
+  RequestServiceKeyParams,
+  RequestServiceKeyResult,
   SyncStatus,
 } from "@simpletab/host/lib/common/host-protocol";
 import { HostService } from "@simpletab/host/lib/common/host-protocol";
@@ -260,6 +263,36 @@ export class TournamentStore {
     const updated = await this.hostService.updateOnlineSettings(patch);
     await this.refresh();
     return updated;
+  }
+
+  async requestServiceKey(
+    params: RequestServiceKeyParams,
+  ): Promise<RequestServiceKeyResult> {
+    const result = await this.hostService.requestServiceKey(params);
+    if (result.ok) {
+      await this.refresh();
+    }
+    return result;
+  }
+
+  async closeOnlineBallots(): Promise<CloseOnlineBallotsResult> {
+    const result = await this.hostService.closeOnlineBallots();
+    if (result.ok) {
+      await this.refresh();
+    }
+    return result;
+  }
+
+  async retrySetAsideSubmission(submissionId: string): Promise<SyncStatus> {
+    const status = await this.hostService.retrySetAsideSubmission(submissionId);
+    await this.refresh();
+    return status;
+  }
+
+  async dismissSetAsideSubmission(submissionId: string): Promise<SyncStatus> {
+    const status = await this.hostService.dismissSetAsideSubmission(submissionId);
+    await this.refresh();
+    return status;
   }
 
   async getSyncStatus(): Promise<SyncStatus> {

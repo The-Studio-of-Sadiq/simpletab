@@ -4,15 +4,13 @@ import {
   base32Decode,
   base32Encode,
   buildLinkUrl,
-  newLink,
+  newLinkCredentials,
   type LinkRole,
 } from "@simpletab/core/crypto";
 import type { PrivateUrlsRegeneratePayload } from "@simpletab/core/ops";
 import type { LinkRecord } from "@simpletab/core/projection";
 import type { ProjectedState } from "@simpletab/host/lib/common/host-protocol";
 import qrcode from "qrcode-generator";
-
-export const DEFAULT_BALLOTS_ORIGIN = "https://ballots.simpletab.app";
 
 const DNS_LABEL_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const ALL_DIGITS_REGEX = /^[0-9]+$/;
@@ -62,9 +60,29 @@ export function isValidCdnHost(cdnHost: string): boolean {
   }
 }
 
-export function resolveBallotsOrigin(ballotsOrigin?: string): string {
+export function resolveBallotsOrigin(ballotsOrigin?: string): string | undefined {
   const trimmed = ballotsOrigin?.trim();
-  return trimmed && trimmed.length > 0 ? trimmed : DEFAULT_BALLOTS_ORIGIN;
+  if (!trimmed || trimmed.length === 0) {
+    return undefined;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+  const isLocal =
+    parsed.protocol === "http:" &&
+    (parsed.hostname === "localhost" ||
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "[::1]");
+  if (parsed.protocol !== "https:" && !isLocal) {
+    return undefined;
+  }
+  if (parsed.username !== "" || parsed.password !== "" || parsed.origin === "null") {
+    return undefined;
+  }
+  return parsed.origin;
 }
 
 export function collectParticipantTargets(
@@ -103,8 +121,8 @@ export function collectParticipantTargets(
 
 export function buildPrivateUrlsRegeneratePayload(
   state: ProjectedState,
-  cdnHost: string,
-  ballotsOrigin: string,
+  _cdnHost: string,
+  _ballotsOrigin: string,
   force: boolean,
 ): PrivateUrlsRegeneratePayload {
   const targets = collectParticipantTargets(state);
@@ -120,19 +138,9 @@ export function buildPrivateUrlsRegeneratePayload(
     if (!force && existingKeys.has(key)) {
       continue;
     }
-    let generated = newLink(
-      target.role,
-      cdnHost,
-      ballotsOrigin,
-      state.tournament.slug,
-    );
+    let generated = newLinkCredentials(target.role);
     while (seenLookupIds.has(generated.lookupId)) {
-      generated = newLink(
-        target.role,
-        cdnHost,
-        ballotsOrigin,
-        state.tournament.slug,
-      );
+      generated = newLinkCredentials(target.role);
     }
     seenLookupIds.add(generated.lookupId);
     links.push({
@@ -154,7 +162,8 @@ export function resolveParticipantLinks(
   cdnHost: string,
   ballotsOrigin: string,
 ): ResolvedParticipantLink[] {
-  if (!isValidCdnHost(cdnHost)) {
+  const resolvedOrigin = resolveBallotsOrigin(ballotsOrigin);
+  if (!isValidCdnHost(cdnHost) || resolvedOrigin === undefined) {
     return [];
   }
   const existing = state.links ?? [];
@@ -183,7 +192,7 @@ export function resolveParticipantLinks(
       continue;
     }
     const url = buildLinkUrl({
-      ballotsOrigin,
+      ballotsOrigin: resolvedOrigin,
       slug: state.tournament.slug,
       cdnHost: cdnHost.trim(),
       lookupId: link.lookupId,

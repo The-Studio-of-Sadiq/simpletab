@@ -161,9 +161,8 @@ describe("simpletab CLI end to end", () => {
       "Only a person can accept or reject proposals; this CLI is paired with the AI role.",
     ]);
 
-    const team = (teams.values[0] as Array<{ id: string }>)[1]!;
     const forbidden = await tools.call([
-      "op", "team.update", "--json", JSON.stringify({ team: { ...team, name: "Nope" } }),
+      "op", "checkin.set_venue", "--json", "{}",
       "--dir", aiDir, "--timeout", "10",
     ]);
     expect(forbidden.code).toBe(1);

@@ -81,7 +81,9 @@ Read `show` before you propose a change. The view is filtered for your role. It 
 
 ## Proposing a change
 
-An AI can propose changes to the draw, allocation, results, the break and releases. Other areas are refused. For example, `team.update` is refused for an AI device; a person must make that change.
+An AI can propose changes to teams, adjudicators, institutions, rooms, motions, settings, the draw, allocation, results, the break and releases. Other areas are refused, and so are `roles.update`, `adjudicator.update_scores` and `settings.resave_ballots`.
+
+`team.update`, `adjudicator.update`, `institution.update`, `venue.update` and `motion.update` replace the whole record: read it first, change what you mean to change, and send all of it. Fields you cannot see (contact details, private links, scores) are kept by the host. The proposal is tied to the record's current version, so it is refused if the record changes before a person accepts it.
 
 ```sh
 simpletab op release.set_gate --json '{"gate":"tab_team","released":true}'
@@ -160,6 +162,48 @@ simpletab proposals reject p-2 --reason "Wait for the round to finish"
 ```
 
 Both print the `SubmitResult` JSON, as `op` does.
+
+## MCP server
+
+`simpletab mcp` runs a Model Context Protocol (MCP) server over stdio so AI clients such as Claude Code, Cline, or Kilo Code can inspect a tournament and submit proposals. Pair first with `simpletab pair <address> <code>` using an **AI** pairing code (human roles are refused).
+
+Tools exposed:
+
+- `simpletab_status`: connection status, role, sequence number, tournament summary, and pending proposal count.
+- `simpletab_read`: read one area (with `round`, `ids`, `limit`, `offset` paging) and matching record versions for `expect`.
+- `simpletab_change_types`: list AI-proposable change types or inspect one type's fields and example payload.
+- `simpletab_propose_change`: propose a change (`type`, `payload`, optional `expect`) for a person to accept on the Proposals page.
+- `simpletab_proposals`: list pending (or all) proposals.
+
+Configuration for clients that use `mcpServers` (Claude Code, Cline and others):
+
+```json
+{
+  "mcpServers": {
+    "simpletab": {
+      "command": "node",
+      "args": ["<path>/packages/cli/bin/simpletab.mjs", "mcp"]
+    }
+  }
+}
+```
+
+Kilo Code uses its own format, in `~/.config/kilo/kilo.jsonc` or a project's `kilo.jsonc`:
+
+```json
+{
+  "mcp": {
+    "simpletab": {
+      "type": "local",
+      "command": ["node", "<path>/packages/cli/bin/simpletab.mjs", "mcp"],
+      "enabled": true,
+      "timeout": 30000
+    }
+  }
+}
+```
+
+Keep the client's approval prompt on for `simpletab_propose_change`. A person must still accept each proposal, but the prompt stops an agent from filling the list.
 
 ## Leaving and help
 

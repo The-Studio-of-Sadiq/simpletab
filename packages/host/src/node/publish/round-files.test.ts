@@ -380,4 +380,60 @@ describe("buildRoundFiles", () => {
       expect(parsedMotions.value.motions[0]?.text).toContain("open-source software");
     }
   });
+
+  it("offers self check-in in phone bundles only when the shared rule allows it", async () => {
+    const workspaceDir = mkdtempSync(path.join(os.tmpdir(), "simpletab-checkin-bundle-"));
+    tempDirs.push(workspaceDir);
+    const fixture = makePublishedState();
+
+    const disabled = await buildRoundFiles({
+      state: fixture.state,
+      workspaceDir,
+      ballotCollection: "online",
+      headHash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    });
+    const disabledRound = disabled.manifest.rounds[0]!;
+    const disabledForms = JSON.parse(
+      readFileSync(path.join(disabled.publishDir, disabledRound.formsFile), "utf8"),
+    ) as { forms: Record<string, { kind: string }> };
+    expect(
+      Object.values(disabledForms.forms).some((form) => form.kind === "checkin"),
+    ).toBe(false);
+
+    const enabledState: TournamentState = {
+      ...fixture.state,
+      tournament: {
+        ...fixture.state.tournament,
+        preferences: {
+          ...fixture.state.tournament.preferences,
+          allowSelfCheckIn: true,
+        },
+      },
+    };
+    const enabled = await buildRoundFiles({
+      state: enabledState,
+      workspaceDir: path.join(workspaceDir, "enabled"),
+      ballotCollection: "online",
+      headHash: "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+    });
+    const enabledRound = enabled.manifest.rounds[0]!;
+    const enabledForms = JSON.parse(
+      readFileSync(path.join(enabled.publishDir, enabledRound.formsFile), "utf8"),
+    ) as { forms: Record<string, { kind: string }> };
+    const keys = await deriveKeys(
+      base32Decode(fixture.chairSecret)!,
+      fixture.state.tournament.slug,
+    );
+    let participantRow: RoundBundleRow | null = null;
+    for (const bucketPath of Object.values(enabledRound.buckets)) {
+      participantRow = await openRow<RoundBundleRow>(
+        new Uint8Array(readFileSync(path.join(enabled.publishDir, bucketPath))),
+        { lookupKey: keys.lookupKey, fileKey: keys.fileKey },
+        enabledRound.roundId,
+      );
+      if (participantRow !== null) break;
+    }
+    expect(participantRow?.forms).toContain("checkin-r-1");
+    expect(enabledForms.forms["checkin-r-1"]?.kind).toBe("checkin");
+  });
 });

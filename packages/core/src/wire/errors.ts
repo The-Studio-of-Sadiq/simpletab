@@ -61,6 +61,11 @@ export type ErrorBody = {
   message: string;
   retryAfterSeconds?: number;
   storedHostNumber?: number;
+  /**
+   * With `HOST_STALE`: no laptop has claimed this tournament since its key was reissued, so the
+   * host holding the new key may adopt `storedHostNumber` (design section 4, step 9).
+   */
+  unclaimed?: boolean;
   deadline?: string;
   timeZone?: string;
 };
@@ -100,6 +105,10 @@ export function parseErrorBody(input: unknown): Result<ErrorBody> {
     errors.push("storedHostNumber: must be a positive integer");
   }
 
+  if (input.unclaimed !== undefined && typeof input.unclaimed !== "boolean") {
+    errors.push("unclaimed: must be a boolean");
+  }
+
   if (input.deadline !== undefined && !isIsoUtcMs(input.deadline)) {
     errors.push("deadline: must be an ISO 8601 UTC timestamp with milliseconds");
   }
@@ -121,6 +130,9 @@ export function parseErrorBody(input: unknown): Result<ErrorBody> {
   }
   if (input.storedHostNumber !== undefined) {
     body.storedHostNumber = input.storedHostNumber as number;
+  }
+  if (input.unclaimed !== undefined) {
+    body.unclaimed = input.unclaimed as boolean;
   }
   if (input.deadline !== undefined) {
     body.deadline = input.deadline as string;

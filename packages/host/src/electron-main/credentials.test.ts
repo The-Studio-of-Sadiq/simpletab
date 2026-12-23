@@ -233,4 +233,64 @@ describe("ElectronCredentialsService & CredentialsVault", () => {
       bridge.dispose();
     }
   });
+
+  it("refuses with INVALID_REQUEST and sends zero requests when no ballots address is configured", async () => {
+    const storageDir = path.join(makeTempDir(), "vault-no-url");
+    const prevEnv = process.env.SIMPLETAB_BALLOTS_URL;
+    delete process.env.SIMPLETAB_BALLOTS_URL;
+
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () => new Response("should not be called", { status: 200 }),
+    );
+    const vault = new CredentialsVault({
+      getStorageDir: () => storageDir,
+      isEncryptionAvailable: () => true,
+      encryptString: (plain) => Buffer.from(plain, "utf8"),
+      decryptString: (buf) => buf.toString("utf8"),
+      fetchImpl,
+    });
+
+    try {
+      await expect(
+        vault.fetch("tournamentKey", {
+          method: "POST",
+          path: "/v1/host/key-request",
+          authenticated: false,
+          body: JSON.stringify({ schema: 1, slug: "test", contact: "a@b.org", note: "" }),
+        }),
+      ).rejects.toMatchObject({
+        name: "CredentialsFetchError",
+        code: "INVALID_REQUEST",
+      });
+      expect(fetchImpl).not.toHaveBeenCalled();
+
+      process.env.SIMPLETAB_BALLOTS_URL = "http://ballots.example.org";
+      await expect(
+        vault.fetch("tournamentKey", {
+          method: "GET",
+          path: "/v1/status?slug=test",
+          authenticated: false,
+        }),
+      ).rejects.toMatchObject({
+        code: "INVALID_REQUEST",
+      });
+      expect(fetchImpl).not.toHaveBeenCalled();
+
+      process.env.SIMPLETAB_BALLOTS_URL = "http://127.0.0.1:8787/extra";
+      const okRes = await vault.fetch("tournamentKey", {
+        method: "GET",
+        path: "/v1/status?slug=test",
+        authenticated: false,
+      });
+      expect(okRes.status).toBe(200);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(fetchImpl.mock.calls[0]![0]).toBe("http://127.0.0.1:8787/v1/status?slug=test");
+    } finally {
+      if (prevEnv === undefined) {
+        delete process.env.SIMPLETAB_BALLOTS_URL;
+      } else {
+        process.env.SIMPLETAB_BALLOTS_URL = prevEnv;
+      }
+    }
+  });
 });

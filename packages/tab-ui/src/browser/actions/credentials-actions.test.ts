@@ -1,8 +1,10 @@
-import type { ProjectedState } from "@simpletab/host/lib/common/host-protocol";
+import { DEFAULT_ONLINE_SETTINGS, type ProjectedState } from "@simpletab/host/lib/common/host-protocol";
 import { describe, expect, it, vi } from "vitest";
 import type { ActionPrompts } from "./action";
 import {
   clearCredentialSecretAction,
+  closeOnlineBallotsAction,
+  requestServiceKeyAction,
   setCredentialSecretAction,
   testCredentialSecretAction,
   updateOnlineSettingsAction,
@@ -127,6 +129,53 @@ describe("credentials actions", () => {
       });
       expect(result.ok).toBe(false);
     });
+
+    it("triggers pullNow after saving tournamentKey only when the ballot portal is on", async () => {
+      const credentials = fakeCredentialsService();
+      const emptySmtp = { host: "", port: "587", user: "", password: "", from: "" };
+
+      // Portal ON (online mode) -> saving tournamentKey triggers pullNow
+      const storePortalOn = fakeStore(null, undefined, {
+        status: {
+          open: true,
+          locks: [],
+          onlineSettings: { ...DEFAULT_ONLINE_SETTINGS, ballotPortal: true },
+        },
+      });
+      const resOn = await setCredentialSecretAction.run(
+        testContext(storePortalOn.store, scriptedPrompts([]), async () => undefined, {
+          credentials: credentials.service,
+        }),
+        { name: "tournamentKey", values: { token: "reissued-key-value", smtp: emptySmtp } },
+      );
+      expect(resOn.ok).toBe(true);
+      expect(storePortalOn.calls.pulls).toBe(1);
+
+      // Saving a different credential does not trigger pullNow
+      await setCredentialSecretAction.run(
+        testContext(storePortalOn.store, scriptedPrompts([]), async () => undefined, {
+          credentials: credentials.service,
+        }),
+        { name: "cdnToken", values: { token: "cf-token-value-123456", smtp: emptySmtp } },
+      );
+      expect(storePortalOn.calls.pulls).toBe(1);
+
+      // Portal OFF or qr_only or already closed online -> does not trigger pullNow
+      for (const onlineSettings of [
+        { ...DEFAULT_ONLINE_SETTINGS, ballotPortal: false },
+        { ...DEFAULT_ONLINE_SETTINGS, ballotPortal: true, ballotCollection: "qr_only" as const },
+        { ...DEFAULT_ONLINE_SETTINGS, ballotPortal: true, closedAt: "2026-11-24T20:00:00.000Z" },
+      ]) {
+        const s = fakeStore(null, undefined, { status: { open: true, locks: [], onlineSettings } });
+        await setCredentialSecretAction.run(
+          testContext(s.store, scriptedPrompts([]), async () => undefined, {
+            credentials: credentials.service,
+          }),
+          { name: "tournamentKey", values: { token: "reissued-key-value", smtp: emptySmtp } },
+        );
+        expect(s.calls.pulls).toBe(0);
+      }
+    });
   });
 
   describe("clearCredentialSecretAction", () => {
@@ -230,6 +279,143 @@ describe("credentials actions", () => {
       });
       expect(result.ok).toBe(false);
     });
+    it("normalizes ballotsOrigin to origin-only, allows clearing, and rejects non-local http", async () => {
+      const promptCtx = context(["ballotsOrigin", " https://ballots.example.org/foo "]).ctx;
+      expect(await updateOnlineSettingsAction.prompt(promptCtx)).toEqual({
+        patch: { ballotsOrigin: " https://ballots.example.org/foo " },
+      });
+
+      const httpsRes = await updateOnlineSettingsAction.run(context().ctx, {
+        patch: { ballotsOrigin: "https://ballots.example.org/path?x=1" },
+      });
+      expect(httpsRes.ok).toBe(true);
+      if (httpsRes.ok) expect(httpsRes.onlineSettings?.ballotsOrigin).toBe("https://ballots.example.org");
+
+      const localRes = await updateOnlineSettingsAction.run(context().ctx, {
+        patch: { ballotsOrigin: "http://127.0.0.1:8787/test" },
+      });
+      expect(localRes.ok).toBe(true);
+      if (localRes.ok) expect(localRes.onlineSettings?.ballotsOrigin).toBe("http://127.0.0.1:8787");
+
+      const clearRes = await updateOnlineSettingsAction.run(context().ctx, {
+        patch: { ballotsOrigin: "" },
+      });
+      expect(clearRes.ok).toBe(true);
+      if (clearRes.ok) expect(clearRes.onlineSettings?.ballotsOrigin).toBe("");
+
+      const badRes = await updateOnlineSettingsAction.run(context().ctx, {
+        patch: { ballotsOrigin: "http://ballots.example.org" },
+      });
+      expect(badRes.ok).toBe(false);
+    });
+  });
+
+  describe("requestServiceKeyAction", () => {
+    it("prompts for contact and optional note, and cancels cleanly", async () => {
+      const { ctx } = context(["td@example.org", "200 teams"]);
+      expect(await requestServiceKeyAction.prompt(ctx)).toEqual({
+        contact: "td@example.org",
+        note: "200 teams",
+      });
+
+      const withoutNote = context(["td@example.org", ""]).ctx;
+      expect(await requestServiceKeyAction.prompt(withoutNote)).toEqual({
+        contact: "td@example.org",
+      });
+
+      expect(await requestServiceKeyAction.prompt(context([undefined]).ctx)).toBeUndefined();
+      expect(await requestServiceKeyAction.prompt(context(["td@example.org", undefined]).ctx)).toBeUndefined();
+    });
+
+    it("submits through store.requestServiceKey and surfaces errors plainly", async () => {
+      const storeOk = fakeStore(null, undefined, {
+        status: { open: true, locks: [] },
+        requestServiceKeyResult: { ok: true, requestedAt: "2026-11-24T12:00:00.000Z" },
+      });
+      const okRes = await requestServiceKeyAction.run(
+        testContext(storeOk.store, scriptedPrompts([]), async () => undefined, {}),
+        { contact: " td@example.org ", note: " Finals " },
+      );
+      expect(okRes).toEqual({
+        ok: true,
+        status: [],
+        requestedAt: "2026-11-24T12:00:00.000Z",
+      });
+      expect(storeOk.calls.requestServiceKeyParams).toEqual([
+        { contact: "td@example.org", note: "Finals" },
+      ]);
+
+      const blank = await requestServiceKeyAction.run(
+        testContext(storeOk.store, scriptedPrompts([]), async () => undefined, {}),
+        { contact: "   " },
+      );
+      expect(blank.ok).toBe(false);
+
+      const storeFail = fakeStore(null, undefined, {
+        status: { open: true, locks: [] },
+        requestServiceKeyResult: { ok: false, error: "Service unavailable" },
+      });
+      const failRes = await requestServiceKeyAction.run(
+        testContext(storeFail.store, scriptedPrompts([]), async () => undefined, {}),
+        { contact: "td@example.org" },
+      );
+      expect(failRes).toEqual({ ok: false, errors: ["Service unavailable"] });
+    });
+  });
+
+  describe("closeOnlineBallotsAction", () => {
+    it("asks for confirmation in prompt and cancels cleanly when declined", async () => {
+      const okStore = fakeStore(null, undefined, { status: { open: true, locks: [] } }).store;
+      expect(
+        await closeOnlineBallotsAction.prompt(testContext(okStore, scriptedPrompts([true]))),
+      ).toEqual({});
+      expect(
+        await closeOnlineBallotsAction.prompt(testContext(okStore, scriptedPrompts([false]))),
+      ).toBeUndefined();
+      expect(
+        await closeOnlineBallotsAction.prompt(testContext(okStore, scriptedPrompts([undefined]))),
+      ).toBeUndefined();
+    });
+
+    it("calls store.closeOnlineBallots and surfaces failures plainly", async () => {
+      const okStore = fakeStore(null, undefined, {
+        status: { open: true, locks: [] },
+        closeOnlineBallotsResult: {
+          ok: true,
+          closedAt: "2026-11-24T20:00:00.000Z",
+          onlineSettings: {
+            ...DEFAULT_ONLINE_SETTINGS,
+            ballotPortal: false,
+            closedAt: "2026-11-24T20:00:00.000Z",
+          },
+        },
+      });
+      const okRes = await closeOnlineBallotsAction.run(
+        testContext(okStore.store, scriptedPrompts([])),
+        {},
+      );
+      expect(okRes).toMatchObject({
+        ok: true,
+        closedAt: "2026-11-24T20:00:00.000Z",
+      });
+      expect(okStore.calls.closeOnlineBallots).toBe(1);
+
+      const failStore = fakeStore(null, undefined, {
+        status: { open: true, locks: [] },
+        closeOnlineBallotsResult: {
+          ok: false,
+          error: "Final pull failed; submissions stay in the service.",
+        },
+      });
+      const failRes = await closeOnlineBallotsAction.run(
+        testContext(failStore.store, scriptedPrompts([])),
+        {},
+      );
+      expect(failRes).toEqual({
+        ok: false,
+        errors: ["Final pull failed; submissions stay in the service."],
+      });
+    });
   });
 
   it("enables the actions only where they apply", () => {
@@ -242,12 +428,37 @@ describe("credentials actions", () => {
     expect(
       updateOnlineSettingsAction.isEnabled?.(snapshot(false)),
     ).toBe(false);
+    expect(
+      requestServiceKeyAction.isEnabled?.(snapshot(true)),
+    ).toBe(true);
+    expect(
+      requestServiceKeyAction.isEnabled?.(snapshot(false)),
+    ).toBe(false);
+    expect(closeOnlineBallotsAction.isEnabled?.(snapshot(true))).toBe(true);
+    expect(closeOnlineBallotsAction.isEnabled?.(snapshot(false))).toBe(false);
+    expect(
+      closeOnlineBallotsAction.isEnabled?.(
+        fakeStore(null, undefined, {
+          status: {
+            open: true,
+            locks: [],
+            onlineSettings: { ...DEFAULT_ONLINE_SETTINGS, closedAt: "2026-11-24T20:00:00.000Z" },
+          },
+        }).store.getSnapshot(),
+      ),
+    ).toBe(false);
     const noPermission = {
       roleId: "guest",
       permissions: [],
     } as unknown as ProjectedState;
     expect(
       setCredentialSecretAction.isEnabled?.(snapshot(true, noPermission)),
+    ).toBe(false);
+    expect(
+      requestServiceKeyAction.isEnabled?.(snapshot(true, noPermission)),
+    ).toBe(false);
+    expect(
+      closeOnlineBallotsAction.isEnabled?.(snapshot(true, noPermission)),
     ).toBe(false);
   });
 });

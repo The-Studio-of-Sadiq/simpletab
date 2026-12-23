@@ -432,6 +432,73 @@ describe("project()", () => {
     expect(r2Motion?.infoSlide).toBe("Secret info slide");
     expect(r2Motion?.reference).toBeUndefined();
   });
+
+  it("shows released draws to display even when publicDraw is false or publicDrawMode is off, while keeping panels gated on adjudicatorsRevealed", () => {
+    for (const prefs of [
+      { publicDraw: false },
+      { publicDrawMode: "off" as const },
+      { publicDraw: false, publicDrawMode: "off" as const },
+    ]) {
+      const state = buildFixtureState();
+      state.tournament = {
+        ...state.tournament,
+        preferences: { ...state.tournament.preferences, ...prefs },
+      };
+      state.rounds[0] = {
+        ...state.rounds[0],
+        preallocatedSides: { [state.teams[0].id]: "AFF" },
+      };
+
+      const revealed = project(state, BUILT_IN_ROLES.display);
+      expect(revealed.debates.map((d) => d.roundId)).toEqual([state.rounds[0].id]);
+      expect(revealed.debates[0].adjudicators.chairId).toBe(state.adjudicators[0].id);
+      expect(revealed.rounds[0].preallocatedSides).toEqual({ [state.teams[0].id]: "AFF" });
+
+      state.rounds[0] = { ...state.rounds[0], adjudicatorsRevealed: false };
+      const unrevealed = project(state, BUILT_IN_ROLES.display);
+      expect(unrevealed.debates.map((d) => d.roundId)).toEqual([state.rounds[0].id]);
+      expect(unrevealed.debates[0].adjudicators).toEqual({
+        panellistIds: [],
+        panellistNames: [],
+        traineeIds: [],
+        traineeNames: [],
+      });
+    }
+  });
+
+  it("never leaks unreleased, teams-only, or cancelled draws to display when website draw prefs are off, and leaves staff roles without draw.display unchanged", () => {
+    const state = buildFixtureState();
+    state.tournament = {
+      ...state.tournament,
+      preferences: {
+        ...state.tournament.preferences,
+        publicDraw: false,
+        publicDrawMode: "off",
+      },
+    };
+    const staffWithoutDrawDisplay = BUILT_IN_ROLES.equity;
+
+    // Staff role without draw.display still treats publicDraw/publicDrawMode as hidden.
+    expect(project(state, staffWithoutDrawDisplay).debates).toEqual([]);
+
+    for (const roundPatch of [
+      { drawStatus: "locked" as const },
+      { drawStatus: "teams_released" as const },
+      { drawStatus: "confirmed" as const, cancelled: true },
+    ]) {
+      const hiddenState = buildFixtureState();
+      hiddenState.tournament = state.tournament;
+      hiddenState.rounds[0] = {
+        ...hiddenState.rounds[0],
+        ...roundPatch,
+        preallocatedSides: { [hiddenState.teams[0].id]: "AFF" },
+      };
+
+      const projected = project(hiddenState, BUILT_IN_ROLES.display);
+      expect(projected.debates).toEqual([]);
+      expect(projected.rounds[0].preallocatedSides).toBeUndefined();
+    }
+  });
 });
 
 describe("projectOp()", () => {

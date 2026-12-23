@@ -2,12 +2,17 @@ import { isDrawPubliclyReleased } from "@simpletab/core/lib/draw/drawStatus";
 import type { TournamentState } from "@simpletab/core/ops";
 import type {
   OnlineSettings,
+  SetAsideSubmissionSummary,
   SyncPausedReason,
   SyncStatus,
 } from "../../common/host-protocol";
 import type { SqliteDatabase } from "../db/database";
 import type { CommittedEvent, HostEngine } from "../engine/engine";
-import { processInboxItems } from "./inbox-to-ops";
+import {
+  processInboxItems,
+  type InboxItemError,
+  type SetAsideInboxItem,
+} from "./inbox-to-ops";
 import { buildPermitUpload, isRoundOpenOnService } from "./permits";
 import type { ServiceCallFailure, ServiceClient } from "./service-client";
 
@@ -24,6 +29,7 @@ const META_ACKED_THROUGH = "sync_acked_through";
 const META_PULL_CURSOR = "sync_pull_cursor";
 const META_PROCESSED_SUBMISSIONS = "sync_processed_submissions";
 const META_PERMIT_VERSIONS = "sync_permit_versions";
+const META_SET_ASIDE_SUBMISSIONS = "sync_set_aside_submissions";
 const MAX_PROCESSED_SUBMISSIONS = 10_000;
 const INBOX_PAGE_LIMIT = 500;
 
@@ -61,6 +67,63 @@ function readMetaStringArray(db: SqliteDatabase, key: string): string[] {
       ? parsed.filter((v): v is string => typeof v === "string")
       : [];
   } catch {
+    return [];
+  }
+}
+
+function readSetAsideItems(db: SqliteDatabase): SetAsideInboxItem[] {
+  const row = db.prepare("SELECT value FROM meta WHERE key = ?").get(
+    META_SET_ASIDE_SUBMISSIONS,
+  ) as { value: string } | undefined;
+  if (row === undefined) {
+    return [];
+  }
+  const parsed: unknown = JSON.parse(row.value);
+  if (!Array.isArray(parsed)) {
+    throw new Error("Stored set-aside submissions are not a list.");
+  }
+  return parsed.map((value, index) => {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      throw new Error(`Stored set-aside submission ${index + 1} is invalid.`);
+    }
+    const item = value as Partial<SetAsideInboxItem>;
+    if (
+      typeof item.rowid !== "number" ||
+      typeof item.submissionId !== "string" ||
+      typeof item.type !== "string" ||
+      typeof item.roundId !== "string" ||
+      typeof item.lookupId !== "string" ||
+      typeof item.receivedAt !== "string" ||
+      !Array.isArray(item.reasons) ||
+      !item.reasons.every((reason) => typeof reason === "string") ||
+      item.payload === null ||
+      typeof item.payload !== "object" ||
+      Array.isArray(item.payload) ||
+      (item.participantName !== undefined &&
+        typeof item.participantName !== "string") ||
+      (item.dismissedAt !== undefined && typeof item.dismissedAt !== "string")
+    ) {
+      throw new Error(`Stored set-aside submission ${index + 1} is invalid.`);
+    }
+    return item as SetAsideInboxItem;
+  });
+}
+
+/**
+ * A damaged list must not stop the tournament from opening (online features never block tabbing).
+ * The raw text is kept under a second key, so nothing is lost when the list is next written.
+ */
+function readSetAsideItemsSafely(db: SqliteDatabase): SetAsideInboxItem[] {
+  try {
+    return readSetAsideItems(db);
+  } catch (error) {
+    db.prepare(
+      "INSERT OR IGNORE INTO meta(key, value) SELECT ?, value FROM meta WHERE key = ?",
+    ).run(`${META_SET_ASIDE_SUBMISSIONS}_damaged`, META_SET_ASIDE_SUBMISSIONS);
+    console.error(
+      "SimpleTab sync: the list of set-aside online submissions is damaged; the original text was kept.",
+      error instanceof Error ? error.message : String(error),
+    );
     return [];
   }
 }
@@ -118,6 +181,7 @@ export class SyncScheduler {
   private pullCursor: number;
   private readonly processedIds: Set<string>;
   private readonly permitVersions: Record<string, number>;
+  private readonly setAsideSubmissions = new Map<string, SetAsideInboxItem>();
 
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private activeCycle: Promise<SyncStatus> | null = null;
@@ -128,10 +192,12 @@ export class SyncScheduler {
   private pausedReason: SyncPausedReason | undefined;
   private pausedDetail: string | undefined;
   private storedHostNumber: number | undefined;
+  private lastCycleError: string | undefined;
   private lastPushAt: string | undefined;
   private lastPullAt: string | undefined;
   private lastAckAt: string | undefined;
   private lastPublishAt: string | undefined;
+  private stuckOn: InboxItemError | undefined;
   private shareLeft: number | undefined;
   private clockSkewMs: number | undefined;
   private consecutiveFailures = 0;
@@ -152,6 +218,9 @@ export class SyncScheduler {
     this.pullCursor = readMetaNumber(db, META_PULL_CURSOR, 0);
     this.processedIds = new Set(readMetaStringArray(db, META_PROCESSED_SUBMISSIONS));
     this.permitVersions = readMetaNumberMap(db, META_PERMIT_VERSIONS);
+    for (const item of readSetAsideItemsSafely(db)) {
+      this.setAsideSubmissions.set(item.submissionId, item);
+    }
 
     this.reconcileStateAndSchedule();
   }
@@ -173,6 +242,22 @@ export class SyncScheduler {
       ...(this.pausedDetail !== undefined
         ? { pausedDetail: this.pausedDetail }
         : {}),
+      ...(this.stuckOn !== undefined
+        ? { stuckOn: { ...this.stuckOn, errors: [...this.stuckOn.errors] } }
+        : {}),
+      setAsideCount: this.activeSetAsideItems().length,
+      setAsideSubmissions: this.activeSetAsideItems().map(
+        (item): SetAsideSubmissionSummary => ({
+          submissionId: item.submissionId,
+          type: item.type,
+          roundId: item.roundId,
+          ...(item.participantName !== undefined
+            ? { participantName: item.participantName }
+            : {}),
+          receivedAt: item.receivedAt,
+          reasons: [...item.reasons],
+        }),
+      ),
       ...(this.storedHostNumber !== undefined
         ? { storedHostNumber: this.storedHostNumber }
         : {}),
@@ -195,7 +280,17 @@ export class SyncScheduler {
   }
 
   setHostNumber(hostNumber: number): void {
+    if (hostNumber === this.hostNumber && this.storedHostNumber === undefined) {
+      return;
+    }
     this.hostNumber = hostNumber;
+    if (
+      this.storedHostNumber !== undefined &&
+      hostNumber >= this.storedHostNumber
+    ) {
+      this.storedHostNumber = undefined;
+    }
+    this.emitStatus();
   }
 
   recordPublishTime(iso: string = this.clock().toISOString()): void {
@@ -209,12 +304,16 @@ export class SyncScheduler {
     const nowEnabled = this.isPortalEnabled();
 
     if (wasEnabled && !nowEnabled && nextSettings.ballotCollection !== "qr_only") {
-      // Spec section 1.1: when the portal is turned off, attempt a final non-blocking pull once.
       this.clearPollTimer();
+      this.pendingPermitRounds.clear();
       this.pausedReason = "OFF";
       this.pausedDetail = undefined;
+      this.storedHostNumber = undefined;
       this.updatePortalEnforcing();
-      void this.pullOnceOnDisable();
+      if (nextSettings.closedAt === undefined) {
+        // Spec section 1.1: when the portal is turned off, attempt a final non-blocking pull once.
+        void this.pullOnceOnDisable();
+      }
       this.emitStatus();
       return;
     }
@@ -222,6 +321,7 @@ export class SyncScheduler {
     if (nowEnabled) {
       this.pausedReason = undefined;
       this.pausedDetail = undefined;
+      this.storedHostNumber = undefined;
       this.consecutiveFailures = 0;
       const state = this.engine.getState();
       if (state !== null) {
@@ -295,21 +395,145 @@ export class SyncScheduler {
     if (
       this.pausedReason === "HOST_STALE" ||
       this.pausedReason === "KEY_REVOKED" ||
-      this.pausedReason === "NO_KEY"
+      this.pausedReason === "NO_KEY" ||
+      this.pausedReason === "NO_SERVICE_URL"
     ) {
       this.pausedReason = undefined;
       this.pausedDetail = undefined;
+      this.storedHostNumber = undefined;
       this.consecutiveFailures = 0;
     }
 
     return this.runSyncCycle(true);
   }
 
+  async retrySetAsideSubmission(submissionId: string): Promise<SyncStatus> {
+    const item = this.setAsideSubmissions.get(submissionId);
+    if (item === undefined || item.dismissedAt !== undefined) {
+      return this.getSyncStatus();
+    }
+
+    const inboxItem = {
+      rowid: item.rowid,
+      submissionId: item.submissionId,
+      type: item.type,
+      roundId: item.roundId,
+      lookupId: item.lookupId,
+      payload: item.payload,
+      receivedAt: item.receivedAt,
+    };
+    const nextProcessedIds = new Set(this.processedIds);
+    nextProcessedIds.delete(submissionId);
+    const nextSetAside = new Map(this.setAsideSubmissions);
+
+    try {
+      const result = await processInboxItems(
+        this.engine,
+        [inboxItem],
+        nextProcessedIds,
+      );
+      for (const updated of result.setAside) {
+        nextSetAside.set(updated.submissionId, updated);
+      }
+      if (result.stoppedOnError === undefined && result.setAside.length === 0) {
+        nextSetAside.delete(submissionId);
+      }
+      this.persistInboxState(nextProcessedIds, nextSetAside);
+      this.stuckOn = result.stoppedOnError;
+      if (result.stoppedOnError !== undefined) {
+        this.lastCycleError = result.stoppedOnError.errors.join(" ");
+      } else {
+        this.lastCycleError = undefined;
+      }
+    } catch (error) {
+      this.stuckOn = {
+        rowid: item.rowid,
+        submissionId,
+        code: "PROCESSING_ERROR",
+        errors: [
+          error instanceof Error
+            ? error.message
+            : "Unexpected error while retrying this submission.",
+        ],
+      };
+      this.lastCycleError = this.stuckOn.errors.join(" ");
+    }
+
+    this.emitStatus();
+    return this.getSyncStatus();
+  }
+
+  dismissSetAsideSubmission(submissionId: string): SyncStatus {
+    const item = this.setAsideSubmissions.get(submissionId);
+    if (item === undefined || item.dismissedAt !== undefined) {
+      return this.getSyncStatus();
+    }
+    const nextSetAside = new Map(this.setAsideSubmissions);
+    nextSetAside.set(submissionId, {
+      ...item,
+      dismissedAt: this.clock().toISOString(),
+    });
+    this.persistInboxState(new Set(this.processedIds), nextSetAside);
+    this.emitStatus();
+    return this.getSyncStatus();
+  }
+
+  /**
+   * Performs one last pull right before closing online ballots via `/v1/host/close`.
+   * Runs even if the portal switch was already turned off, and reports the failure reason so the
+   * caller can refuse closing without losing unpulled submissions.
+   */
+  async pullBeforeClose(): Promise<{ ok: true } | { ok: false; reason: string }> {
+    if (this.disposed) {
+      return { ok: false, reason: "Online sync is stopped." };
+    }
+    if (!this.engine.canSync()) {
+      this.pausedReason = "INTEGRITY_FAILED";
+      this.updatePortalEnforcing();
+      this.emitStatus();
+      return { ok: false, reason: "The tournament file failed its integrity check." };
+    }
+    if (this.activeCycle !== null) {
+      await this.activeCycle;
+    }
+
+    const previousReason = this.pausedReason;
+    if (
+      this.pausedReason === "HOST_STALE" ||
+      this.pausedReason === "KEY_REVOKED" ||
+      this.pausedReason === "NO_KEY" ||
+      this.pausedReason === "NO_SERVICE_URL" ||
+      this.pausedReason === "OFFLINE" ||
+      this.pausedReason === "QUOTA_EXHAUSTED"
+    ) {
+      this.pausedReason = undefined;
+      this.pausedDetail = undefined;
+      this.storedHostNumber = undefined;
+      this.consecutiveFailures = 0;
+    }
+
+    await this.runSyncCycle(true, true);
+    const failureReason = this.lastCycleError;
+    if (!this.isPortalEnabled()) {
+      if (previousReason === "OFF" || previousReason === "QR_ONLY") {
+        this.pausedReason = previousReason;
+        this.pausedDetail = undefined;
+      }
+      this.reconcileStateAndSchedule();
+      this.emitStatus();
+    }
+
+    if (failureReason !== undefined) {
+      return { ok: false, reason: failureReason };
+    }
+    return { ok: true };
+  }
+
   async pushRoundPermitNow(roundId: string): Promise<boolean> {
     if (this.disposed || !this.isPortalEnabled() || !this.engine.canSync()) {
       return false;
     }
-    return this.uploadPermitForRound(roundId);
+    return (await this.uploadPermitForRound(roundId)) === "ok";
   }
 
   dispose(): void {
@@ -324,7 +548,8 @@ export class SyncScheduler {
   private isPortalEnabled(): boolean {
     return (
       this.settings.ballotPortal &&
-      this.settings.ballotCollection !== "qr_only"
+      this.settings.ballotCollection !== "qr_only" &&
+      this.settings.closedAt === undefined
     );
   }
 
@@ -335,7 +560,8 @@ export class SyncScheduler {
       reason === "INTEGRITY_FAILED" ||
       reason === "HOST_STALE" ||
       reason === "KEY_REVOKED" ||
-      reason === "NO_KEY"
+      reason === "NO_KEY" ||
+      reason === "NO_SERVICE_URL"
     );
   }
 
@@ -441,33 +667,44 @@ export class SyncScheduler {
     });
   }
 
-  private async flushPendingPermits(): Promise<void> {
+  private async flushPendingPermits(): Promise<boolean> {
+    if (this.disposed || !this.isPortalEnabled() || !this.engine.canSync()) {
+      this.pendingPermitRounds.clear();
+      return true;
+    }
     if (
-      this.disposed ||
-      !this.isPortalEnabled() ||
-      !this.engine.canSync() ||
       this.pausedReason === "HOST_STALE" ||
       this.pausedReason === "KEY_REVOKED" ||
-      this.pausedReason === "NO_KEY"
+      this.pausedReason === "NO_KEY" ||
+      this.pausedReason === "NO_SERVICE_URL"
     ) {
-      this.pendingPermitRounds.clear();
-      return;
+      return false;
     }
 
     const roundIds = [...this.pendingPermitRounds];
     this.pendingPermitRounds.clear();
-    for (const roundId of roundIds) {
+    for (let i = 0; i < roundIds.length; i += 1) {
       if (this.disposed || !this.isPortalEnabled()) {
         break;
       }
-      await this.uploadPermitForRound(roundId);
+      const roundId = roundIds[i]!;
+      const outcome = await this.uploadPermitForRound(roundId);
+      if (outcome === "failed") {
+        for (let j = i; j < roundIds.length; j += 1) {
+          this.pendingPermitRounds.add(roundIds[j]!);
+        }
+        return false;
+      }
     }
+    return true;
   }
 
-  private async uploadPermitForRound(roundId: string): Promise<boolean> {
+  private async uploadPermitForRound(
+    roundId: string,
+  ): Promise<"ok" | "skipped" | "failed"> {
     const state = this.engine.getState();
     if (state === null) {
-      return false;
+      return "skipped";
     }
     const nextVersion = (this.permitVersions[roundId] ?? 0) + 1;
     let permit;
@@ -478,17 +715,17 @@ export class SyncScheduler {
       console.warn(
         `SimpleTab sync: could not build the permit for round ${roundId}: ${error instanceof Error ? error.message : String(error)}`,
       );
-      return false;
+      return "skipped";
     }
     if (permit === null) {
-      return false;
+      return "skipped";
     }
 
     const res = await this.client.uploadPermit(permit);
     this.recordSkew(res.clockSkewMs);
     if (!res.ok) {
       this.handleFailure(res);
-      return false;
+      return "failed";
     }
 
     this.permitVersions[roundId] = nextVersion;
@@ -500,21 +737,36 @@ export class SyncScheduler {
     this.lastPushAt = this.clock().toISOString();
     this.clearTransientPause();
     this.emitStatus();
-    return true;
+    return "ok";
   }
 
-  private async runSyncCycle(isManual: boolean): Promise<SyncStatus> {
+  private async runSyncCycle(
+    isManual: boolean,
+    allowWhenPortalOff = false,
+  ): Promise<SyncStatus> {
     if (this.activeCycle !== null) {
       return this.activeCycle;
     }
 
     const run = (async (): Promise<SyncStatus> => {
-      if (this.disposed || !this.isPortalEnabled() || !this.engine.canSync()) {
+      this.lastCycleError = undefined;
+      if (
+        this.disposed ||
+        !this.engine.canSync() ||
+        (!allowWhenPortalOff && !this.isPortalEnabled())
+      ) {
+        if (!this.engine.canSync()) {
+          this.lastCycleError = "The tournament file failed its integrity check.";
+        }
         return this.getSyncStatus();
       }
 
-      if (this.pendingPermitRounds.size > 0) {
-        await this.flushPendingPermits();
+      if (this.isPortalEnabled() && this.pendingPermitRounds.size > 0) {
+        const flushed = await this.flushPendingPermits();
+        if (!flushed) {
+          this.lastCycleError = this.pausedDetail ?? "Permit upload failed.";
+          return this.getSyncStatus();
+        }
       }
 
       let cursor = Math.max(this.ackedThrough, this.pullCursor);
@@ -523,10 +775,14 @@ export class SyncScheduler {
       // Highest rowid this cycle has fully dealt with; committed only after a clean pass and ack.
       let scannedThrough = cursor;
 
-      while (!this.disposed && (isManual || this.isPortalEnabled())) {
+      while (
+        !this.disposed &&
+        (isManual || this.isPortalEnabled())
+      ) {
         const pageRes = await this.client.fetchInbox(cursor, INBOX_PAGE_LIMIT);
         this.recordSkew(pageRes.clockSkewMs);
         if (!pageRes.ok) {
+          this.lastCycleError = pageRes.message;
           this.handleFailure(pageRes);
           return this.getSyncStatus();
         }
@@ -539,21 +795,50 @@ export class SyncScheduler {
           break;
         }
 
-        const applied = await processInboxItems(
-          this.engine,
-          page.items,
-          this.processedIds,
-        );
+        let applied: Awaited<ReturnType<typeof processInboxItems>>;
+        try {
+          const nextProcessedIds = new Set(this.processedIds);
+          applied = await processInboxItems(
+            this.engine,
+            page.items,
+            nextProcessedIds,
+          );
+          const nextSetAside = new Map(this.setAsideSubmissions);
+          for (const item of applied.setAside) {
+            nextSetAside.set(item.submissionId, item);
+          }
+          this.persistInboxState(nextProcessedIds, nextSetAside);
+        } catch (error) {
+          const item = page.items.find(
+            (candidate) => !this.processedIds.has(candidate.submissionId),
+          ) ?? page.items[0]!;
+          this.stuckOn = {
+            rowid: item.rowid,
+            submissionId: item.submissionId,
+            code: "PROCESSING_ERROR",
+            errors: [
+              error instanceof Error
+                ? error.message
+                : "Unexpected error while processing this inbox page.",
+            ],
+          };
+          stoppedEarly = true;
+          this.lastCycleError = this.stuckOn.errors.join(" ");
+          break;
+        }
         if (
           applied.highestProcessedRowId !== null &&
           applied.highestProcessedRowId > highestAckCandidate
         ) {
           highestAckCandidate = applied.highestProcessedRowId;
         }
-        this.persistProcessedIds();
 
         if (applied.stoppedOnError !== undefined) {
           stoppedEarly = true;
+          this.stuckOn = applied.stoppedOnError;
+          this.lastCycleError =
+            applied.stoppedOnError.errors.join(" ") ||
+            `Failed to process submission ${applied.stoppedOnError.submissionId}.`;
           break;
         }
 
@@ -577,6 +862,7 @@ export class SyncScheduler {
         const ackRes = await this.client.ackInbox(highestAckCandidate);
         this.recordSkew(ackRes.clockSkewMs);
         if (!ackRes.ok) {
+          this.lastCycleError = ackRes.message;
           this.handleFailure(ackRes);
           return this.getSyncStatus();
         }
@@ -617,6 +903,7 @@ export class SyncScheduler {
           statusRes.kind === "AUTH_INVALID" ||
           statusRes.kind === "QUOTA_EXHAUSTED"
         ) {
+          this.lastCycleError = statusRes.message;
           this.handleFailure(statusRes);
           return this.getSyncStatus();
         }
@@ -624,6 +911,7 @@ export class SyncScheduler {
 
       if (!stoppedEarly) {
         this.clearTransientPause();
+        this.stuckOn = undefined;
       }
       this.scheduleNextPoll();
       this.emitStatus();
@@ -649,12 +937,41 @@ export class SyncScheduler {
     if (!pageRes.ok || pageRes.data.items.length === 0) {
       return;
     }
-    const applied = await processInboxItems(
-      this.engine,
-      pageRes.data.items,
-      this.processedIds,
-    );
-    this.persistProcessedIds();
+    let applied: Awaited<ReturnType<typeof processInboxItems>>;
+    try {
+      const nextProcessedIds = new Set(this.processedIds);
+      applied = await processInboxItems(
+        this.engine,
+        pageRes.data.items,
+        nextProcessedIds,
+      );
+      const nextSetAside = new Map(this.setAsideSubmissions);
+      for (const item of applied.setAside) {
+        nextSetAside.set(item.submissionId, item);
+      }
+      this.persistInboxState(nextProcessedIds, nextSetAside);
+      this.stuckOn = applied.stoppedOnError;
+    } catch (error) {
+      const item = pageRes.data.items[0]!;
+      this.stuckOn = {
+        rowid: item.rowid,
+        submissionId: item.submissionId,
+        code: "PROCESSING_ERROR",
+        errors: [
+          error instanceof Error
+            ? error.message
+            : "Unexpected error while processing this inbox page.",
+        ],
+      };
+      this.lastCycleError = this.stuckOn.errors.join(" ");
+      this.emitStatus();
+      return;
+    }
+    if (applied.stoppedOnError !== undefined) {
+      this.lastCycleError = applied.stoppedOnError.errors.join(" ");
+    } else {
+      this.stuckOn = undefined;
+    }
     this.lastPullAt = this.clock().toISOString();
     if (
       applied.highestProcessedRowId !== null &&
@@ -689,6 +1006,7 @@ export class SyncScheduler {
     if (!this.isHardPauseReason(this.pausedReason)) {
       this.pausedReason = undefined;
       this.pausedDetail = undefined;
+      this.storedHostNumber = undefined;
     }
     this.updatePortalEnforcing();
   }
@@ -711,6 +1029,11 @@ export class SyncScheduler {
         break;
       case "CREDENTIAL_NOT_SET":
         this.pausedReason = "NO_KEY";
+        this.pausedDetail = failure.message;
+        this.clearPollTimer();
+        break;
+      case "INVALID_REQUEST":
+        this.pausedReason = "NO_SERVICE_URL";
         this.pausedDetail = failure.message;
         this.clearPollTimer();
         break;
@@ -744,19 +1067,53 @@ export class SyncScheduler {
     this.emitStatus();
   }
 
-  private persistProcessedIds(): void {
-    if (this.processedIds.size > MAX_PROCESSED_SUBMISSIONS) {
-      const trimmed = [...this.processedIds].slice(-MAX_PROCESSED_SUBMISSIONS);
-      this.processedIds.clear();
-      for (const id of trimmed) {
-        this.processedIds.add(id);
-      }
-    }
-    writeMetaValue(
-      this.engine.database,
-      META_PROCESSED_SUBMISSIONS,
-      JSON.stringify([...this.processedIds]),
+  private activeSetAsideItems(): SetAsideInboxItem[] {
+    return [...this.setAsideSubmissions.values()]
+      .filter((item) => item.dismissedAt === undefined)
+      .sort((left, right) => left.rowid - right.rowid);
+  }
+
+  private persistInboxState(
+    processedIds: Set<string>,
+    setAsideSubmissions: Map<string, SetAsideInboxItem>,
+  ): void {
+    const retainedIds = [...processedIds].filter((id) =>
+      setAsideSubmissions.has(id),
     );
+    const ordinaryIds = [...processedIds].filter(
+      (id) => !setAsideSubmissions.has(id),
+    );
+    const maxOrdinaryIds = Math.max(
+      0,
+      MAX_PROCESSED_SUBMISSIONS - retainedIds.length,
+    );
+    const idsToPersist = [
+      ...(maxOrdinaryIds > 0 ? ordinaryIds.slice(-maxOrdinaryIds) : []),
+      ...retainedIds,
+    ];
+    const itemsToPersist = [...setAsideSubmissions.values()];
+    const persist = this.engine.database.transaction(() => {
+      writeMetaValue(
+        this.engine.database,
+        META_PROCESSED_SUBMISSIONS,
+        JSON.stringify(idsToPersist),
+      );
+      writeMetaValue(
+        this.engine.database,
+        META_SET_ASIDE_SUBMISSIONS,
+        JSON.stringify(itemsToPersist),
+      );
+    });
+    persist();
+
+    this.processedIds.clear();
+    for (const id of idsToPersist) {
+      this.processedIds.add(id);
+    }
+    this.setAsideSubmissions.clear();
+    for (const item of itemsToPersist) {
+      this.setAsideSubmissions.set(item.submissionId, item);
+    }
   }
 
   private roundsAffectedByCommit(
@@ -774,6 +1131,19 @@ export class SyncScheduler {
       return state.rounds
         .filter((r) => isDrawPubliclyReleased(r) && !r.cancelled)
         .map((r) => r.id);
+    }
+
+    if (
+      event.type === "settings.update" ||
+      event.type === "round.create" ||
+      event.type === "round.delete" ||
+      event.type === "round.set_prelim_count" ||
+      event.type === "round.set_completion" ||
+      event.type === "round.cancel"
+    ) {
+      return state.rounds
+        .filter((round) => isRoundOpenOnService(round))
+        .map((round) => round.id);
     }
 
     if (

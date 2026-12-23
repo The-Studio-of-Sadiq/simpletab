@@ -77,15 +77,28 @@ function cloneValue<T>(value: T): T {
   return value;
 }
 
-function isDrawReleasedForRound(round: Round, tournament: Tournament): boolean {
+function isDrawReleasedForRound(
+  round: Round,
+  tournament: Tournament,
+  isDisplayOnly: boolean,
+): boolean {
   if (round.cancelled === true) return false;
-  if (tournament.preferences?.publicDraw === false) return false;
-  if (tournament.preferences?.publicDrawMode === "off") return false;
+  if (!isDisplayOnly) {
+    if (tournament.preferences?.publicDraw === false) return false;
+    if (tournament.preferences?.publicDrawMode === "off") return false;
+  }
   return isDrawPubliclyReleased(round);
 }
 
-function isPanelRevealedForRound(round: Round, tournament: Tournament): boolean {
-  return isDrawReleasedForRound(round, tournament) && round.adjudicatorsRevealed === true;
+function isPanelRevealedForRound(
+  round: Round,
+  tournament: Tournament,
+  isDisplayOnly: boolean,
+): boolean {
+  return (
+    isDrawReleasedForRound(round, tournament, isDisplayOnly) &&
+    round.adjudicatorsRevealed === true
+  );
 }
 
 function areResultsReleasedForRound(
@@ -217,13 +230,14 @@ function projectRound(
   round: Round,
   tournament: Tournament,
   canDisplayDraw: boolean,
+  isDisplayOnly: boolean,
 ): Round {
   const cloned = cloneValue(round);
   if (!canDisplayDraw) {
     delete cloned.preformedPanels;
     delete cloned.drawSeed;
     if (
-      !isDrawReleasedForRound(round, tournament) &&
+      !isDrawReleasedForRound(round, tournament, isDisplayOnly) &&
       tournament.preferences?.publicSideAllocations !== true
     ) {
       delete cloned.preallocatedSides;
@@ -316,13 +330,14 @@ function projectDebates(
     canDisplayDraw: boolean;
     canDisplayMotions: boolean;
     canViewResults: boolean;
+    isDisplayOnly: boolean;
   },
 ): Debate[] {
   const projected: Debate[] = [];
   for (const debate of debates) {
     const round = options.roundById.get(debate.roundId);
     if (!options.canDisplayDraw) {
-      if (!round || !isDrawReleasedForRound(round, options.tournament)) {
+      if (!round || !isDrawReleasedForRound(round, options.tournament, options.isDisplayOnly)) {
         continue;
       }
     }
@@ -331,7 +346,7 @@ function projectDebates(
 
     if (
       !options.canDisplayDraw &&
-      (!round || !isPanelRevealedForRound(round, options.tournament))
+      (!round || !isPanelRevealedForRound(round, options.tournament, options.isDisplayOnly))
     ) {
       cloned.adjudicators = {
         panellistIds: [],
@@ -486,7 +501,7 @@ export function project(state: ProjectableState, role: Role): ProjectableState {
   const roundById = new Map(state.rounds.map((round) => [round.id, round]));
 
   const rounds = state.rounds.map((round) =>
-    projectRound(round, state.tournament, canDisplayDraw),
+    projectRound(round, state.tournament, canDisplayDraw, isDisplayOnly),
   );
   const teams = state.teams.map((team) =>
     projectTeam(team, {
@@ -527,6 +542,7 @@ export function project(state: ProjectableState, role: Role): ProjectableState {
     canDisplayDraw,
     canDisplayMotions,
     canViewResults,
+    isDisplayOnly,
   });
   const ballots = projectBallots(state.ballots, {
     tournament: state.tournament,
@@ -742,6 +758,152 @@ function isOpObject(value: unknown): value is { type: string; payload: unknown }
     typeof value.type === "string" &&
     "payload" in value
   );
+}
+
+const ALWAYS_CURRENT_FIELDS = new Set([
+  "privateUrlKey",
+  "privatePasscode",
+  "speakerUrlKeys",
+  "testScore",
+  "scoreHistory",
+]);
+
+function sameValue(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((value, index) => sameValue(value, right[index]))
+    );
+  }
+  if (!isPlainObject(left) || !isPlainObject(right)) return false;
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  return (
+    leftKeys.length === rightKeys.length &&
+    leftKeys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(right, key) &&
+        sameValue(left[key], right[key]),
+    )
+  );
+}
+
+function cloneMergeValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(cloneMergeValue);
+  if (!isPlainObject(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) out[key] = cloneMergeValue(entry);
+  return out;
+}
+
+function stripAlwaysCurrentFields(value: unknown, stripBaseScore: boolean): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripAlwaysCurrentFields(item, stripBaseScore));
+  }
+  if (!isPlainObject(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (ALWAYS_CURRENT_FIELDS.has(key) || (stripBaseScore && key === "baseScore")) {
+      continue;
+    }
+    out[key] = stripAlwaysCurrentFields(entry, stripBaseScore);
+  }
+  return out;
+}
+
+/**
+ * Merges a record edited from a role-projected view with its current stored value. Projection
+ * differences are derived from the two records; nested array records are paired by id.
+ */
+export function mergeProjectedRecord<T>(
+  sent: T,
+  stored: T,
+  visible: T,
+  options: { baseScoreHidden?: boolean } = {},
+): T {
+  const merge = (submitted: unknown, current: unknown, projected: unknown): unknown => {
+    if (Array.isArray(submitted)) {
+      if (!Array.isArray(current)) {
+        return stripAlwaysCurrentFields(submitted, false);
+      }
+      const currentById = new Map(
+        current
+          .filter(isPlainObject)
+          .filter((item) => typeof item.id === "string")
+          .map((item) => [item.id as string, item] as const),
+      );
+      const projectedById = new Map(
+        (Array.isArray(projected) ? projected : [])
+          .filter(isPlainObject)
+          .filter((item) => typeof item.id === "string")
+          .map((item) => [item.id as string, item] as const),
+      );
+      return submitted.map((item) => {
+        if (!isPlainObject(item) || typeof item.id !== "string") {
+          return stripAlwaysCurrentFields(item, false);
+        }
+        const existing = currentById.get(item.id);
+        return existing === undefined
+          ? stripAlwaysCurrentFields(item, false)
+          : merge(item, existing, projectedById.get(item.id) ?? {});
+      });
+    }
+    if (!isPlainObject(submitted) || !isPlainObject(current)) {
+      return submitted;
+    }
+
+    const shown = isPlainObject(projected) ? projected : {};
+    const out = cloneMergeValue(submitted) as Record<string, unknown>;
+
+    for (const key of ALWAYS_CURRENT_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(current, key)) {
+        out[key] = cloneMergeValue(current[key]);
+      } else {
+        delete out[key];
+      }
+    }
+
+    for (const [key, currentValue] of Object.entries(current)) {
+      if (ALWAYS_CURRENT_FIELDS.has(key)) continue;
+      const wasProjected = Object.prototype.hasOwnProperty.call(shown, key);
+      const wasSubmitted = Object.prototype.hasOwnProperty.call(submitted, key);
+      const projectionChangedValue =
+        wasProjected && !sameValue(shown[key], currentValue);
+      if (
+        key === "baseScore" &&
+        (options.baseScoreHidden === true || projectionChangedValue)
+      ) {
+        out[key] = currentValue;
+      } else if (!wasProjected) {
+        if (!wasSubmitted) out[key] = cloneMergeValue(currentValue);
+      } else if (!wasSubmitted) {
+        if (projectionChangedValue) out[key] = cloneMergeValue(currentValue);
+        else delete out[key];
+      } else if (projectionChangedValue && sameValue(submitted[key], shown[key])) {
+        out[key] = cloneMergeValue(currentValue);
+      } else {
+        out[key] = merge(submitted[key], currentValue, shown[key]);
+      }
+    }
+
+    for (const key of Object.keys(submitted)) {
+      if (!Object.prototype.hasOwnProperty.call(current, key) && ALWAYS_CURRENT_FIELDS.has(key)) {
+        delete out[key];
+      }
+    }
+
+    return out;
+  };
+
+  return merge(sent, stored, visible) as T;
+}
+
+/** Removes values that an AI-created record cannot safely introduce without an existing record. */
+export function stripRestrictedCreateFields<T>(value: T, stripBaseScore: boolean): T {
+  return stripAlwaysCurrentFields(value, stripBaseScore) as T;
 }
 
 /**

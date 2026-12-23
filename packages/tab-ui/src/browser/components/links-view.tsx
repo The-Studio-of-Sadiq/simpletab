@@ -7,7 +7,10 @@ import {
   generateLinksAction,
   regenerateLinksAction,
 } from "../actions/links-actions";
-import { openCredentialsPageAction } from "../actions/navigation-actions";
+import {
+  openCredentialsPageAction,
+  openOnlinePageAction,
+} from "../actions/navigation-actions";
 import { openSetupAction } from "../actions/releases-actions";
 import { t } from "../i18n";
 import { stateHasPermission } from "../lib/permissions";
@@ -88,12 +91,16 @@ export const LinksView: React.FC<LinksViewProps> = ({
   }
 
   const online = status.onlineSettings;
+  const qrOnly = online?.ballotCollection === "qr_only";
   const cdnHost = online?.cdnHost?.trim() ?? "";
   const cdnValid = isValidCdnHost(cdnHost);
   const ballotsOrigin = resolveBallotsOrigin(online?.ballotsOrigin);
+  const ballotsOriginValid = ballotsOrigin !== undefined;
+  const canGenerate = qrOnly || (cdnValid && ballotsOriginValid);
+  const canDisplayUrls = cdnValid && ballotsOriginValid;
 
   const targets = collectParticipantTargets(state);
-  const resolvedLinks = cdnValid
+  const resolvedLinks = canDisplayUrls
     ? resolveParticipantLinks(state, cdnHost, ballotsOrigin)
     : [];
   const existingKeys = new Set(
@@ -113,16 +120,22 @@ export const LinksView: React.FC<LinksViewProps> = ({
       : resolvedLinks.filter((entry) => entry.role === roleFilter);
 
   const handleGenerate = async (force: boolean): Promise<void> => {
-    if (!cdnValid) {
-      setLocalError(t("links.missingCdnHost"));
-      return;
+    if (!qrOnly) {
+      if (!cdnValid) {
+        setLocalError(t("links.missingCdnHost"));
+        return;
+      }
+      if (!ballotsOriginValid) {
+        setLocalError(t("links.missingBallotsOrigin"));
+        return;
+      }
     }
     setBusy(true);
     setFeedback(null);
     setLocalError(null);
     setErrorData(null);
     try {
-      const args = { cdnHost, ballotsOrigin, force };
+      const args = { cdnHost, ballotsOrigin: ballotsOrigin ?? "", force };
       const request = buildRegenerateLinksRequest(state, args);
       if (request.payload.links.length === 0) {
         setFeedback(t("links.noneMissing"));
@@ -171,7 +184,7 @@ export const LinksView: React.FC<LinksViewProps> = ({
             type="button"
             className="theia-button"
             data-action={generateLinksAction.id}
-            disabled={busy || !cdnValid || targets.length === 0 || (!missingCount && (state.links?.length ?? 0) > 0)}
+            disabled={busy || !canGenerate || targets.length === 0 || (!missingCount && (state.links?.length ?? 0) > 0)}
             onClick={() => {
               void handleGenerate(false);
             }}
@@ -183,7 +196,7 @@ export const LinksView: React.FC<LinksViewProps> = ({
               type="button"
               className="theia-button secondary"
               data-action={regenerateLinksAction.id}
-              disabled={busy || !cdnValid || targets.length === 0}
+              disabled={busy || !canGenerate || targets.length === 0}
               onClick={() => {
                 void handleGenerate(true);
               }}
@@ -222,7 +235,7 @@ export const LinksView: React.FC<LinksViewProps> = ({
         </div>
       </div>
 
-      {!cdnValid ? (
+      {!qrOnly && !cdnValid ? (
         <div className="simpletab-alert simpletab-alert-warning" role="note">
           <span>{t("links.missingCdnHost")}</span>
           {" "}
@@ -237,11 +250,47 @@ export const LinksView: React.FC<LinksViewProps> = ({
             {t("links.openCredentialsAction")}
           </button>
         </div>
-      ) : (
+      ) : null}
+
+      {!qrOnly && !ballotsOriginValid ? (
+        <div className="simpletab-alert simpletab-alert-warning" role="note">
+          <span>{t("links.missingBallotsOrigin")}</span>
+          {" "}
+          <button
+            type="button"
+            className="theia-button secondary"
+            data-action={openOnlinePageAction.id}
+            onClick={() => {
+              void run(openOnlinePageAction, {});
+            }}
+          >
+            {t("links.openOnlineAction")}
+          </button>
+        </div>
+      ) : null}
+
+      {qrOnly && !canDisplayUrls ? (
+        <div className="simpletab-alert" role="note">
+          <span>{t("links.qrOnlyNoServiceNotice")}</span>
+          {" "}
+          <button
+            type="button"
+            className="theia-button secondary"
+            data-action={openOnlinePageAction.id}
+            onClick={() => {
+              void run(openOnlinePageAction, {});
+            }}
+          >
+            {t("links.openOnlineAction")}
+          </button>
+        </div>
+      ) : null}
+
+      {canDisplayUrls ? (
         <div className="simpletab-hint" style={{ marginBottom: "10px" }}>
           {t("links.configuredHosts", { cdnHost, ballotsOrigin })}
         </div>
-      )}
+      ) : null}
 
       {localError ? (
         <div className="simpletab-alert simpletab-alert-error" role="alert">
@@ -266,7 +315,11 @@ export const LinksView: React.FC<LinksViewProps> = ({
 
       {targets.length === 0 ? (
         <div className="simpletab-alert">{t("links.noParticipants")}</div>
-      ) : resolvedLinks.length === 0 && cdnValid ? (
+      ) : qrOnly && !canDisplayUrls && (state.links?.length ?? 0) > 0 ? (
+        <div className="simpletab-alert" role="status">
+          {t("links.qrOnlyLinksReady", { count: state.links?.length ?? 0 })}
+        </div>
+      ) : resolvedLinks.length === 0 && canGenerate ? (
         <div className="simpletab-alert">{t("links.emptyState")}</div>
       ) : resolvedLinks.length > 0 ? (
         <>

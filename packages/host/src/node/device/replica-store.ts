@@ -259,10 +259,17 @@ export class ReplicaStore {
         snapshotBytes = new Uint8Array(encodeSnapshot(cache.currentState).data);
       }
 
+      const maxAppendedHostNumber = cache.appendedRecords.reduce(
+        (max, rec) =>
+          typeof rec.hostNumber === "number" && rec.hostNumber > max
+            ? rec.hostNumber
+            : max,
+        0,
+      );
       const manifest: HandoverManifest = {
         schema: 1,
         slug: cache.initManifest.slug,
-        hostNumber: cache.initManifest.hostNumber,
+        hostNumber: Math.max(cache.initManifest.hostNumber, maxAppendedHostNumber),
         lastSeq: cache.lastSeq,
         headHash: cache.headHash,
         createdAt: new Date().toISOString(),

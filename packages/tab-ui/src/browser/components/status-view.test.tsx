@@ -1,15 +1,19 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BUILT_IN_ROLES } from "@simpletab/core/permissions";
 import {
   DEFAULT_ONLINE_SETTINGS,
+  type ArchiveStatus,
   type HostStatus,
   type ProjectedState,
+  type PublishStatus,
 } from "@simpletab/host/lib/common/host-protocol";
 import * as React from "react";
 import type { ActionRunner } from "../actions/action";
 import {
   createDemoTournamentAction,
+  dismissSetAsideAction,
   pullNowAction,
+  retrySetAsideAction,
   runFullCheckAction,
 } from "../actions/status-actions";
 import { t } from "../i18n";
@@ -272,7 +276,7 @@ describe("StatusView & formatStatusBarText", () => {
     expect(screen.getByText("None connected. Pair a laptop from the Devices page.")).toBeTruthy();
     expect(screen.getAllByText("Not checked — offline")).toHaveLength(2);
     expect(screen.getAllByText("Never")).toHaveLength(3);
-    expect(screen.getByText("Paused: Online service arrives in M3")).toBeTruthy();
+    expect(screen.getByText("Paused: Switched off")).toBeTruthy();
     expect(screen.getAllByText("Off").length).toBeGreaterThanOrEqual(3);
 
     expect(
@@ -441,6 +445,313 @@ describe("StatusView & formatStatusBarText", () => {
     expect(
       screen.getByText("Paused: This host is behind another host (HOST_STALE)"),
     ).toBeTruthy();
+
+    rerender(
+      <StatusView
+        status={{
+          open: true,
+          slug: "status-test",
+          headSeq: 12,
+          integrityOk: true,
+          canSync: true,
+          locks: [],
+          hostNumber: 2,
+          onlineSettings: { ...DEFAULT_ONLINE_SETTINGS, ballotPortal: true },
+          syncStatus: {
+            enabled: true,
+            active: false,
+            pausedReason: "NO_SERVICE_URL",
+            hostNumber: 2,
+            ackedThrough: 19,
+            consecutiveFailures: 0,
+          },
+        }}
+        state={makeStatusState()}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn(async () => undefined)}
+        run={run}
+        canPullNow
+      />,
+    );
+
+    expect(
+      screen.getByText("Paused: Ballot service address not configured"),
+    ).toBeTruthy();
+  });
+
+  it("shows truthful add-on states for ballot portal OFF, live public site, GitHub archive, and online registration", async () => {
+    const { run } = makeRunner();
+    const baseStatus: HostStatus = {
+      open: true,
+      slug: "status-test",
+      headSeq: 12,
+      integrityOk: true,
+      canSync: true,
+      locks: [],
+      onlineSettings: {
+        ...DEFAULT_ONLINE_SETTINGS,
+        ballotPortal: true,
+        livePublicSite: true,
+        githubArchive: true,
+        onlineRegistration: true,
+      },
+      syncStatus: {
+        enabled: false,
+        active: false,
+        pausedReason: "OFF",
+        hostNumber: 1,
+        ackedThrough: 0,
+        consecutiveFailures: 0,
+      },
+    };
+
+    const { rerender } = render(
+      <StatusView
+        status={baseStatus}
+        state={makeStatusState()}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn(async () => baseStatus)}
+        run={run}
+        loadPublishStatus={async () => ({
+          state: "not_configured",
+          reason: "Set the Cloudflare account id and Pages project.",
+        })}
+        loadArchiveStatus={async () => ({
+          state: "not_configured",
+          reason: "Add a GitHub token in Credentials.",
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Paused: Switched off")).toBeTruthy();
+    expect(screen.getByText("Online registration is not available yet")).toBeTruthy();
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Not configured: Set the Cloudflare account id and Pages project.",
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText("Not configured: Add a GitHub token in Credentials."),
+      ).toBeTruthy();
+    });
+
+    // Done states show active and timestamp
+    rerender(
+      <StatusView
+        status={{
+          ...baseStatus,
+          syncStatus: {
+            enabled: true,
+            active: false,
+            pausedReason: "NO_KEY",
+            hostNumber: 1,
+            ackedThrough: 0,
+            consecutiveFailures: 0,
+          },
+        }}
+        state={makeStatusState()}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn(async () => baseStatus)}
+        run={run}
+        loadPublishStatus={async () => ({
+          state: "done",
+          at: "2026-11-24T10:00:00.000Z",
+          url: "https://wudc2027.pages.dev/",
+        })}
+        loadArchiveStatus={async () => ({
+          state: "done",
+          at: "2026-11-24T10:05:00.000Z",
+          commitSha: "abc1234",
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Paused: Tournament key not set")).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByText(/^OK — published \(/)).toBeTruthy();
+      expect(screen.getByText(/^OK — archived \(/)).toBeTruthy();
+    });
+    expect(
+      screen.getByText("Live public site").closest("tr")?.getAttribute("data-active"),
+    ).toBe("true");
+    expect(
+      screen.getByText("GitHub archive").closest("tr")?.getAttribute("data-active"),
+    ).toBe("true");
+
+    // Failed and idle states
+    rerender(
+      <StatusView
+        status={baseStatus}
+        state={makeStatusState()}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn(async () => baseStatus)}
+        run={run}
+        loadPublishStatus={async () => ({
+          state: "failed",
+          reason: "Cloudflare rejected the upload.",
+        })}
+        loadArchiveStatus={async () => ({ state: "idle" })}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Failed: Cloudflare rejected the upload."),
+      ).toBeTruthy();
+      expect(screen.getByText("Not archived yet")).toBeTruthy();
+    });
+
+    // Live site idle & archive failed
+    rerender(
+      <StatusView
+        status={baseStatus}
+        state={makeStatusState()}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn(async () => baseStatus)}
+        run={run}
+        loadPublishStatus={async () => ({ state: "idle" })}
+        loadArchiveStatus={async () => ({
+          state: "failed",
+          reason: "The archive repository must be public.",
+        })}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Not published yet")).toBeTruthy();
+      expect(
+        screen.getByText("Failed: The archive repository must be public."),
+      ).toBeTruthy();
+    });
+  });
+
+  it("handles slow and failed publish/archive status calls without breaking the page", async () => {
+    const { run } = makeRunner();
+    let resolvePublish: (s: PublishStatus) => void = () => undefined;
+    const slowPublish = vi.fn(
+      () =>
+        new Promise<PublishStatus>((resolve) => {
+          resolvePublish = resolve;
+        }),
+    );
+    const failingArchive = vi.fn(async (): Promise<ArchiveStatus> => {
+      throw new Error("IPC timeout");
+    });
+
+    const status: HostStatus = {
+      open: true,
+      slug: "status-test",
+      headSeq: 12,
+      integrityOk: true,
+      canSync: true,
+      locks: [],
+      onlineSettings: {
+        ...DEFAULT_ONLINE_SETTINGS,
+        livePublicSite: true,
+        githubArchive: true,
+      },
+    };
+
+    render(
+      <StatusView
+        status={status}
+        state={makeStatusState()}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn(async () => status)}
+        run={run}
+        loadPublishStatus={slowPublish}
+        loadArchiveStatus={failingArchive}
+      />,
+    );
+
+    // Slow publish status shows Checking… immediately and page stays usable
+    expect(screen.getByText("Tournament open")).toBeTruthy();
+    expect(screen.getAllByText("Checking…").length).toBeGreaterThanOrEqual(1);
+
+    // Failed archive status shows error in its row without crashing
+    await waitFor(() => {
+      expect(screen.getByText("Status check failed: IPC timeout")).toBeTruthy();
+    });
+    expect(screen.getByText("Checking…")).toBeTruthy();
+
+    await act(async () => {
+      resolvePublish({ state: "idle" });
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Not published yet")).toBeTruthy();
+    });
+  });
+
+  it("shows stuck sync and set-aside entries with retry and confirmed dismiss actions", async () => {
+    const { run, calls } = makeRunner();
+    const onRefresh = vi.fn(async () => undefined);
+    render(
+      <StatusView
+        status={{
+          open: true,
+          locks: [],
+          syncStatus: {
+            enabled: true,
+            active: true,
+            hostNumber: 1,
+            ackedThrough: 10,
+            consecutiveFailures: 0,
+            stuckOn: {
+              rowid: 11,
+              submissionId: "sub-stuck",
+              code: "LOCKED",
+              errors: ["A tournament operation is holding a lock."],
+            },
+            setAsideCount: 1,
+            setAsideSubmissions: [
+              {
+                submissionId: "sub-refused",
+                type: "checkin",
+                roundId: "r1",
+                participantName: "Wing Judge",
+                receivedAt: "2026-11-24T11:30:00.000Z",
+                reasons: ["Self check-in is not enabled."],
+              },
+            ],
+          },
+        }}
+        state={makeStatusState()}
+        loading={false}
+        error={null}
+        onRefresh={onRefresh}
+        run={run}
+        confirmDismissSetAside={() => true}
+      />,
+    );
+
+    expect(screen.getByText(/Online sync is stuck at submission sub-stuck/)).toBeTruthy();
+    expect(screen.getByText(/Set-aside online submissions \(1\)/)).toBeTruthy();
+    expect(screen.getByText(/Wing Judge/)).toBeTruthy();
+    expect(screen.getByText(/Self check-in is not enabled/)).toBeTruthy();
+    expect(screen.getByText(/Type: Check-in · Round: Round 1 ·/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => {
+      expect(calls).toContainEqual({
+        id: retrySetAsideAction.id,
+        args: { submissionId: "sub-refused" },
+      });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => {
+      expect(calls).toContainEqual({
+        id: dismissSetAsideAction.id,
+        args: { submissionId: "sub-refused" },
+      });
+    });
+    expect(onRefresh).not.toHaveBeenCalled();
   });
 });
 

@@ -11,8 +11,10 @@ import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { ActionRunner } from "../actions/action";
 import {
+  closeOnlineBallotsAction,
   normalizeOnlinePatch,
   updateOnlineSettingsAction,
+  type CredentialActionResult,
   type UpdateOnlineSettingsArgs,
 } from "../actions/credentials-actions";
 import {
@@ -94,6 +96,7 @@ function onlineRunner(handlers: {
   update?: (patch: Partial<OnlineSettings>) => void;
   setMirror?: (on: boolean) => void;
   archiveNow?: () => ArchiveStatus;
+  closeOnline?: () => CredentialActionResult;
 }): ActionRunner {
   return (async (action: { id: string }, args: unknown) => {
     if (action.id === updateOnlineSettingsAction.id) {
@@ -111,6 +114,20 @@ function onlineRunner(handlers: {
         status: [],
         onlineSettings: { ...DEFAULT_ONLINE_SETTINGS, ...normalized.patch },
       };
+    }
+    if (action.id === closeOnlineBallotsAction.id) {
+      return (
+        handlers.closeOnline?.() ?? {
+          ok: true,
+          status: [],
+          closedAt: "2026-10-01T20:00:00.000Z",
+          onlineSettings: {
+            ...DEFAULT_ONLINE_SETTINGS,
+            ballotPortal: false,
+            closedAt: "2026-10-01T20:00:00.000Z",
+          },
+        }
+      );
     }
     if (action.id === setArchiveMirrorAction.id) {
       handlers.setMirror?.((args as { on: boolean }).on);
@@ -179,6 +196,27 @@ describe("OnlineView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save host name" }));
     await waitFor(() => {
       expect(patches).toContainEqual({ cdnHost: "wudc2027.pages.dev" });
+    });
+
+    const ballotsOriginInput = screen.getByLabelText("Ballot service address") as HTMLInputElement;
+    expect(screen.getByText(/Changing this while a tournament key is stored/i)).toBeTruthy();
+
+    fireEvent.change(ballotsOriginInput, { target: { value: "http://ballots.example.org" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save service address" }));
+    await waitFor(() => {
+      expect(screen.getByText(/Enter a valid https:\/\/ origin/i)).toBeTruthy();
+    });
+
+    fireEvent.change(ballotsOriginInput, { target: { value: "https://ballots.example.org/path" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save service address" }));
+    await waitFor(() => {
+      expect(patches).toContainEqual({ ballotsOrigin: "https://ballots.example.org" });
+    });
+
+    fireEvent.change(ballotsOriginInput, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save service address" }));
+    await waitFor(() => {
+      expect(patches).toContainEqual({ ballotsOrigin: "" });
     });
 
     fireEvent.change(screen.getByLabelText("Cloudflare account id"), {
@@ -276,5 +314,73 @@ describe("OnlineView", () => {
       />,
     );
     expect(screen.getByRole("alert").textContent).toContain("Host owner only");
+  });
+
+  it("closes online ballots behind confirmation, shows failure reasons, and disables portal after close", async () => {
+    const confirmCloseOnline = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true).mockReturnValueOnce(true);
+    let closeCalls = 0;
+    let currentOnline: OnlineSettings = { ...DEFAULT_ONLINE_SETTINGS, ballotPortal: true };
+
+    const Harness: React.FC<{ shouldFail?: boolean }> = ({ shouldFail = false }) => {
+      const [statusState, setStatusState] = React.useState(() => makeStatus(currentOnline));
+      return (
+        <OnlineView
+          state={makeState()}
+          status={statusState}
+          confirmCloseOnline={confirmCloseOnline}
+          run={onlineRunner({
+            closeOnline: () => {
+              closeCalls += 1;
+              if (shouldFail) {
+                return {
+                  ok: false,
+                  errors: ["Cannot close online ballots because the final pull failed (Offline). Submissions stay in the service."],
+                };
+              }
+              currentOnline = {
+                ...currentOnline,
+                ballotPortal: false,
+                closedAt: "2026-10-01T20:00:00.000Z",
+              };
+              setStatusState(makeStatus(currentOnline));
+              return {
+                ok: true,
+                status: [],
+                closedAt: "2026-10-01T20:00:00.000Z",
+                onlineSettings: currentOnline,
+              };
+            },
+          })}
+        />
+      );
+    };
+
+    const { rerender } = render(<Harness shouldFail />);
+    const closeBtn = screen.getByRole("button", {
+      name: "Close online ballots for this tournament",
+    }) as HTMLButtonElement;
+
+    // Declining confirmation does nothing
+    fireEvent.click(closeBtn);
+    expect(confirmCloseOnline).toHaveBeenCalledTimes(1);
+    expect(closeCalls).toBe(0);
+
+    // Confirming when pull/close fails shows the error and keeps portal enabled
+    fireEvent.click(closeBtn);
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toContain("final pull failed");
+    });
+    expect(closeCalls).toBe(1);
+
+    // Confirming when close succeeds records closedAt, shows status, and disables portal & button
+    rerender(<Harness shouldFail={false} />);
+    fireEvent.click(closeBtn);
+    await waitFor(() => {
+      expect(
+        screen.getAllByText("Closed online at 2026-10-01T20:00:00.000Z").length,
+      ).toBeGreaterThanOrEqual(1);
+    });
+    expect(closeBtn.disabled).toBe(true);
+    expect((screen.getByLabelText(/Private ballot portal/i) as HTMLInputElement).disabled).toBe(true);
   });
 });

@@ -42,8 +42,27 @@ export interface ProcessInboxResult {
   ignoredCount: number;
   lateCount: number;
   highestProcessedRowId: number | null;
+  setAside: SetAsideInboxItem[];
   stoppedOnError?: InboxItemError;
 }
+
+export interface SetAsideInboxItem {
+  rowid: number;
+  submissionId: string;
+  type: string;
+  roundId: string;
+  lookupId: string;
+  participantName?: string;
+  receivedAt: string;
+  reasons: string[];
+  payload: Record<string, unknown>;
+  dismissedAt?: string;
+}
+
+type InboxItemOutcome =
+  | { kind: "applied"; routedToLate?: boolean }
+  | { kind: "permanent"; reasons: string[]; participantName?: string }
+  | { kind: "temporary"; code: string; errors: string[] };
 
 interface ResolvedLinkIdentity {
   kind: "adjudicator" | "team";
@@ -407,12 +426,164 @@ function buildFeedbackFromInboxItem(
   return { ok: true, feedback };
 }
 
+function payloadWithoutSecrets(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(payloadWithoutSecrets);
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, nested] of Object.entries(value)) {
+    if (/(pass.?code|secret|auth.?key|proof|token|credential)/i.test(key)) {
+      continue;
+    }
+    cleaned[key] = payloadWithoutSecrets(nested);
+  }
+  return cleaned;
+}
+
+function setAsideItem(
+  state: TournamentState,
+  item: InboxItem,
+  reasons: string[],
+): SetAsideInboxItem {
+  const identity = resolveLinkIdentity(state, item.lookupId);
+  return {
+    rowid: item.rowid,
+    submissionId: item.submissionId,
+    type: item.type,
+    roundId: item.roundId,
+    lookupId: item.lookupId,
+    ...(identity !== null ? { participantName: identity.name } : {}),
+    receivedAt: item.receivedAt,
+    reasons,
+    payload: payloadWithoutSecrets(item.payload) as Record<string, unknown>,
+  };
+}
+
+async function processInboxItem(
+  engine: HostEngine,
+  item: InboxItem,
+  state: TournamentState,
+): Promise<InboxItemOutcome> {
+  const identity = resolveLinkIdentity(state, item.lookupId);
+  if (
+    (item.type === "ballot" ||
+      item.type === "feedback" ||
+      item.type === "checkin") &&
+    identity === null
+  ) {
+    return {
+      kind: "permanent",
+      reasons: [
+        `Could not resolve participant for ${item.type} lookupId "${item.lookupId}".`,
+      ],
+    };
+  }
+
+  if (item.type === "registration") {
+    return {
+      kind: "permanent",
+      reasons: ["Online registration submissions are not supported yet."],
+    };
+  }
+
+  if (item.type === "ballot") {
+    const built = buildBallotFromInboxItem(state, item);
+    if (!built.ok) {
+      return { kind: "permanent", reasons: [built.error] };
+    }
+    const res = await engine.submit(
+      {
+        type: "ballot.receive_online",
+        payload: {
+          source: "inbox",
+          ballot: built.ballot,
+          receivedAt: item.receivedAt,
+          submissionId: item.submissionId,
+        },
+      },
+      SERVICE_ACTOR,
+    );
+    if (!res.ok) {
+      return res.code === "INVALID"
+        ? { kind: "permanent", reasons: [...res.errors] }
+        : { kind: "temporary", code: res.code, errors: [...res.errors] };
+    }
+    const committed = res.committedPayload as { routedToLate?: boolean };
+    return {
+      kind: "applied",
+      ...(committed?.routedToLate === true ? { routedToLate: true } : {}),
+    };
+  }
+
+  if (item.type === "feedback") {
+    const built = buildFeedbackFromInboxItem(state, item);
+    if (!built.ok) {
+      return { kind: "permanent", reasons: [built.error] };
+    }
+    const res = await engine.submit(
+      {
+        type: "feedback.receive_online",
+        payload: {
+          feedback: built.feedback,
+          receivedAt: item.receivedAt,
+        },
+      },
+      SERVICE_ACTOR,
+    );
+    if (!res.ok) {
+      return res.code === "INVALID"
+        ? { kind: "permanent", reasons: [...res.errors] }
+        : { kind: "temporary", code: res.code, errors: [...res.errors] };
+    }
+    return { kind: "applied" };
+  }
+
+  if (item.type === "checkin") {
+    const roundId =
+      typeof item.payload.roundId === "string" &&
+      item.payload.roundId.length > 0
+        ? item.payload.roundId
+        : item.roundId;
+    const available =
+      typeof item.payload.available === "boolean"
+        ? item.payload.available
+        : true;
+
+    const res = await engine.submit(
+      {
+        type: "checkin.self_checkin",
+        payload: {
+          entityType: identity!.kind,
+          entityId: identity!.entityId,
+          roundId,
+          available,
+        },
+      },
+      SERVICE_ACTOR,
+    );
+    if (!res.ok) {
+      return res.code === "INVALID"
+        ? { kind: "permanent", reasons: [...res.errors] }
+        : { kind: "temporary", code: res.code, errors: [...res.errors] };
+    }
+    return { kind: "applied" };
+  }
+
+  return {
+    kind: "permanent",
+    reasons: [`Unsupported online submission type "${item.type}".`],
+  };
+}
+
 /**
  * Applies pulled inbox items into {@link HostEngine} in ascending `rowid` order.
  *
  * Idempotent on `submissionId`: items already in `processedIds` are skipped without re-applying.
- * Stops immediately on the first failing item so `highestProcessedRowId` only advances through
- * items that were fully processed.
+ * Permanent, item-specific refusals are returned for host review; temporary failures stop before
+ * the item so the inbox cursor cannot acknowledge it.
  */
 export async function processInboxItems(
   engine: HostEngine,
@@ -425,18 +596,11 @@ export async function processInboxItems(
   let ignoredCount = 0;
   let lateCount = 0;
   let highestProcessedRowId: number | null = null;
+  const setAside: SetAsideInboxItem[] = [];
 
   for (const item of ordered) {
     if (processedIds.has(item.submissionId)) {
       duplicateCount += 1;
-      highestProcessedRowId = item.rowid;
-      continue;
-    }
-
-    if (item.type === "registration") {
-      // Online registration arrives in M10; ignore safely for now.
-      processedIds.add(item.submissionId);
-      ignoredCount += 1;
       highestProcessedRowId = item.rowid;
       continue;
     }
@@ -449,6 +613,7 @@ export async function processInboxItems(
         ignoredCount,
         lateCount,
         highestProcessedRowId,
+        setAside,
         stoppedOnError: {
           rowid: item.rowid,
           submissionId: item.submissionId,
@@ -458,173 +623,59 @@ export async function processInboxItems(
       };
     }
 
-    if (item.type === "ballot") {
-      const built = buildBallotFromInboxItem(state, item);
-      if (!built.ok) {
-        return {
-          appliedCount,
-          duplicateCount,
-          ignoredCount,
-          lateCount,
-          highestProcessedRowId,
-          stoppedOnError: {
-            rowid: item.rowid,
-            submissionId: item.submissionId,
-            code: "INVALID",
-            errors: [built.error],
-          },
-        };
-      }
-      const res = await engine.submit(
-        {
-          type: "ballot.receive_online",
-          payload: {
-            source: "inbox",
-            ballot: built.ballot,
-            receivedAt: item.receivedAt,
-            submissionId: item.submissionId,
-          },
+    let outcome: InboxItemOutcome;
+    try {
+      outcome = await processInboxItem(engine, item, state);
+    } catch (error) {
+      return {
+        appliedCount,
+        duplicateCount,
+        ignoredCount,
+        lateCount,
+        highestProcessedRowId,
+        setAside,
+        stoppedOnError: {
+          rowid: item.rowid,
+          submissionId: item.submissionId,
+          code: "PROCESSING_ERROR",
+          errors: [
+            error instanceof Error
+              ? error.message
+              : "Unexpected error while processing this submission.",
+          ],
         },
-        SERVICE_ACTOR,
-      );
-      if (!res.ok) {
-        return {
-          appliedCount,
-          duplicateCount,
-          ignoredCount,
-          lateCount,
-          highestProcessedRowId,
-          stoppedOnError: {
-            rowid: item.rowid,
-            submissionId: item.submissionId,
-            code: res.code,
-            errors: [...res.errors],
-          },
-        };
-      }
-      const committed = res.committedPayload as { routedToLate?: boolean };
-      if (committed?.routedToLate === true) {
-        lateCount += 1;
-      }
+      };
+    }
+
+    if (outcome.kind === "temporary") {
+      return {
+        appliedCount,
+        duplicateCount,
+        ignoredCount,
+        lateCount,
+        highestProcessedRowId,
+        setAside,
+        stoppedOnError: {
+          rowid: item.rowid,
+          submissionId: item.submissionId,
+          code: outcome.code,
+          errors: outcome.errors,
+        },
+      };
+    }
+
+    if (outcome.kind === "permanent") {
       processedIds.add(item.submissionId);
-      appliedCount += 1;
+      setAside.push(setAsideItem(state, item, outcome.reasons));
       highestProcessedRowId = item.rowid;
       continue;
     }
 
-    if (item.type === "feedback") {
-      const built = buildFeedbackFromInboxItem(state, item);
-      if (!built.ok) {
-        return {
-          appliedCount,
-          duplicateCount,
-          ignoredCount,
-          lateCount,
-          highestProcessedRowId,
-          stoppedOnError: {
-            rowid: item.rowid,
-            submissionId: item.submissionId,
-            code: "INVALID",
-            errors: [built.error],
-          },
-        };
-      }
-      const res = await engine.submit(
-        {
-          type: "feedback.receive_online",
-          payload: {
-            feedback: built.feedback,
-            receivedAt: item.receivedAt,
-          },
-        },
-        SERVICE_ACTOR,
-      );
-      if (!res.ok) {
-        return {
-          appliedCount,
-          duplicateCount,
-          ignoredCount,
-          lateCount,
-          highestProcessedRowId,
-          stoppedOnError: {
-            rowid: item.rowid,
-            submissionId: item.submissionId,
-            code: res.code,
-            errors: [...res.errors],
-          },
-        };
-      }
-      processedIds.add(item.submissionId);
-      appliedCount += 1;
-      highestProcessedRowId = item.rowid;
-      continue;
-    }
-
-    if (item.type === "checkin") {
-      const identity = resolveLinkIdentity(state, item.lookupId);
-      if (identity === null) {
-        return {
-          appliedCount,
-          duplicateCount,
-          ignoredCount,
-          lateCount,
-          highestProcessedRowId,
-          stoppedOnError: {
-            rowid: item.rowid,
-            submissionId: item.submissionId,
-            code: "INVALID",
-            errors: [
-              `Could not resolve participant for check-in lookupId "${item.lookupId}".`,
-            ],
-          },
-        };
-      }
-      const roundId =
-        typeof item.payload.roundId === "string" &&
-        item.payload.roundId.length > 0
-          ? item.payload.roundId
-          : item.roundId;
-      const available =
-        typeof item.payload.available === "boolean"
-          ? item.payload.available
-          : true;
-
-      const res = await engine.submit(
-        {
-          type: "checkin.self_checkin",
-          payload: {
-            entityType: identity.kind,
-            entityId: identity.entityId,
-            roundId,
-            available,
-          },
-        },
-        SERVICE_ACTOR,
-      );
-      if (!res.ok) {
-        return {
-          appliedCount,
-          duplicateCount,
-          ignoredCount,
-          lateCount,
-          highestProcessedRowId,
-          stoppedOnError: {
-            rowid: item.rowid,
-            submissionId: item.submissionId,
-            code: res.code,
-            errors: [...res.errors],
-          },
-        };
-      }
-      processedIds.add(item.submissionId);
-      appliedCount += 1;
-      highestProcessedRowId = item.rowid;
-      continue;
-    }
-
-    // Unknown submission type: skip safely rather than poisoning the inbox cursor.
     processedIds.add(item.submissionId);
-    ignoredCount += 1;
+    appliedCount += 1;
+    if (outcome.routedToLate === true) {
+      lateCount += 1;
+    }
     highestProcessedRowId = item.rowid;
   }
 
@@ -634,5 +685,6 @@ export async function processInboxItems(
     ignoredCount,
     lateCount,
     highestProcessedRowId,
+    setAside,
   };
 }

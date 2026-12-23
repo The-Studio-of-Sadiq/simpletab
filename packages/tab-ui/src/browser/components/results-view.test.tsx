@@ -704,7 +704,7 @@ describe("ResultsView", () => {
     fireEvent.change(qrBox, { target: { value: "ST1F.a.1.2.9.x.y  ST1F.a.2.2.9.x.z" } });
     fireEvent.click(screen.getByRole("button", { name: "Import QR ballot" }));
     await waitFor(() => {
-      expect(screen.getByText(/QR import needs private links \(M3\)/)).toBeTruthy();
+      expect(screen.getByText(/QR import needs private links/)).toBeTruthy();
     });
     expect(onReceiveQrBallot).toHaveBeenCalledWith(["ST1F.a.1.2.9.x.y", "ST1F.a.2.2.9.x.z"]);
 
@@ -970,6 +970,33 @@ describe("ResultsView", () => {
     );
     expect(
       prelimBoard.getByText("OG: #1 (155) · OO: #2 (151) · CG: #3 (147) · CO: #4 (143)"),
+    ).toBeTruthy();
+  });
+
+  it("warns about set-aside online submissions", () => {
+    const state = makeResultsState("bp");
+    render(
+      <ResultsView
+        state={state}
+        status={{
+          ...EMPTY_STATUS,
+          syncStatus: {
+            enabled: true,
+            active: true,
+            hostNumber: 1,
+            ackedThrough: 4,
+            consecutiveFailures: 0,
+            setAsideCount: 2,
+          },
+        }}
+        run={runForState(state, vi.fn())}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "Warning: 2 online submission(s) were refused and set aside. Review them on the Status page.",
+      ),
     ).toBeTruthy();
   });
 });

@@ -54,6 +54,12 @@ export interface KeyRequestResponse {
   requestedAt: string;
 }
 
+export interface CloseTournamentResponse {
+  schema: number;
+  slug: string;
+  status: string;
+}
+
 export type ServiceErrorKind =
   | "HOST_STALE"
   | "KEY_REVOKED"
@@ -62,6 +68,7 @@ export type ServiceErrorKind =
   | "RATE_LIMITED"
   | "ROUND_CLOSED"
   | "CREDENTIAL_NOT_SET"
+  | "INVALID_REQUEST"
   | "IPC_UNAVAILABLE"
   | "IPC_TIMEOUT"
   | "NETWORK_ERROR"
@@ -76,6 +83,7 @@ export interface ServiceCallFailure {
   message: string;
   retryAfterSeconds?: number;
   storedHostNumber?: number;
+  unclaimed?: boolean;
   clockSkewMs?: number;
   serverDate?: string;
 }
@@ -96,6 +104,12 @@ export interface ServiceClientOptions {
   getBaseUrl?: () => string | undefined;
   clock?: () => Date;
   timeoutMs?: number;
+  /**
+   * Called once per request when a `HOST_STALE` response includes `unclaimed: true` and a
+   * `storedHostNumber` greater than our current number (design section 4, step 9). Returning true
+   * tells the client to retry the request once with the newly adopted host identity.
+   */
+  adoptHostNumber?: (nextHostNumber: number) => boolean | Promise<boolean>;
 }
 
 export function readHostIdentity(database: SqliteDatabase): HostIdentity {
@@ -139,6 +153,8 @@ function mapCredentialsError(
   let kind: ServiceErrorKind = "NETWORK_ERROR";
   if (error.code === "CREDENTIAL_NOT_SET") {
     kind = "CREDENTIAL_NOT_SET";
+  } else if (error.code === "INVALID_REQUEST") {
+    kind = "INVALID_REQUEST";
   } else if (error.code === "IPC_UNAVAILABLE") {
     kind = "IPC_UNAVAILABLE";
   } else if (error.code === "IPC_TIMEOUT") {
@@ -189,6 +205,9 @@ export class ServiceClient {
   private readonly getBaseUrl: (() => string | undefined) | undefined;
   private readonly clock: () => Date;
   private readonly timeoutMs: number | undefined;
+  private readonly adoptHostNumber:
+    | ((nextHostNumber: number) => boolean | Promise<boolean>)
+    | undefined;
 
   constructor(options: ServiceClientOptions) {
     this.fetchClient = options.fetchClient;
@@ -196,6 +215,7 @@ export class ServiceClient {
     this.getBaseUrl = options.getBaseUrl;
     this.clock = options.clock ?? (() => new Date());
     this.timeoutMs = options.timeoutMs;
+    this.adoptHostNumber = options.adoptHostNumber;
   }
 
   async uploadPermit(
@@ -325,6 +345,27 @@ export class ServiceClient {
     });
   }
 
+  async closeTournament(
+    requestId: string = randomUUID(),
+  ): Promise<ServiceCallResult<CloseTournamentResponse>> {
+    return this.requestJson<CloseTournamentResponse>({
+      method: "POST",
+      path: "/v1/host/close",
+      requestId,
+      parse: (raw) => {
+        if (
+          raw === null ||
+          typeof raw !== "object" ||
+          typeof (raw as CloseTournamentResponse).slug !== "string" ||
+          typeof (raw as CloseTournamentResponse).status !== "string"
+        ) {
+          return { ok: false, error: "Invalid close response." };
+        }
+        return { ok: true, value: raw as CloseTournamentResponse };
+      },
+    });
+  }
+
   private async requestJson<T>(options: {
     method: CredentialsFetchMethod;
     path: string;
@@ -333,109 +374,144 @@ export class ServiceClient {
     authenticated?: boolean;
     parse: (raw: unknown) => { ok: true; value: T } | { ok: false; error: string };
   }): Promise<ServiceCallResult<T>> {
-    const baseUrl = this.getBaseUrl?.();
-    const host = this.getHostIdentity();
-    const headers: Record<string, string> = {};
-    if (options.body !== undefined) {
-      headers["Content-Type"] = "application/json";
-    }
+    const requestId = options.requestId ?? randomUUID();
 
-    let rawResponse: CredentialsFetchResponse;
-    try {
-      rawResponse = await this.fetchClient.fetch("tournamentKey", {
-        method: options.method,
-        path: options.path,
-        ...(baseUrl !== undefined && baseUrl.trim().length > 0
-          ? { baseUrl: baseUrl.trim() }
-          : {}),
-        headers,
-        ...(options.body !== undefined ? { body: options.body } : {}),
-        ...(options.authenticated !== false
-          ? {
-              hostHeaders: {
-                hostNumber: host.hostNumber,
-                hostId: host.hostId,
-                hostRank: host.hostRank,
-                requestId: options.requestId ?? randomUUID(),
-              },
-            }
-          : {}),
-        authenticated: options.authenticated !== false,
-        ...(this.timeoutMs !== undefined ? { timeoutMs: this.timeoutMs } : {}),
-      });
-    } catch (error) {
-      if (error instanceof CredentialsFetchError) {
-        return mapCredentialsError(error);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const baseUrl = this.getBaseUrl?.();
+      const host = this.getHostIdentity();
+      const headers: Record<string, string> = {};
+      if (options.body !== undefined) {
+        headers["Content-Type"] = "application/json";
       }
-      return {
-        ok: false,
-        kind: "NETWORK_ERROR",
-        message:
-          error instanceof Error ? error.message : "Service request failed.",
-      };
-    }
 
-    const skew = parseClockSkew(rawResponse.headers, this.clock().getTime());
-
-    let parsedJson: unknown = null;
-    if (rawResponse.body.trim().length > 0) {
+      let rawResponse: CredentialsFetchResponse;
       try {
-        parsedJson = JSON.parse(rawResponse.body) as unknown;
-      } catch {
+        rawResponse = await this.fetchClient.fetch("tournamentKey", {
+          method: options.method,
+          path: options.path,
+          ...(baseUrl !== undefined && baseUrl.trim().length > 0
+            ? { baseUrl: baseUrl.trim() }
+            : {}),
+          headers,
+          ...(options.body !== undefined ? { body: options.body } : {}),
+          ...(options.authenticated !== false
+            ? {
+                hostHeaders: {
+                  hostNumber: host.hostNumber,
+                  hostId: host.hostId,
+                  hostRank: host.hostRank,
+                  requestId,
+                },
+              }
+            : {}),
+          authenticated: options.authenticated !== false,
+          ...(this.timeoutMs !== undefined ? { timeoutMs: this.timeoutMs } : {}),
+        });
+      } catch (error) {
+        if (error instanceof CredentialsFetchError) {
+          return mapCredentialsError(error);
+        }
+        return {
+          ok: false,
+          kind: "NETWORK_ERROR",
+          message:
+            error instanceof Error ? error.message : "Service request failed.",
+        };
+      }
+
+      const skew = parseClockSkew(rawResponse.headers, this.clock().getTime());
+
+      let parsedJson: unknown = null;
+      if (rawResponse.body.trim().length > 0) {
+        try {
+          parsedJson = JSON.parse(rawResponse.body) as unknown;
+        } catch {
+          return {
+            ok: false,
+            kind: "INVALID_RESPONSE",
+            status: rawResponse.status,
+            message: `Invalid JSON response (HTTP ${rawResponse.status}).`,
+            ...skew,
+          };
+        }
+      }
+
+      if (rawResponse.status < 200 || rawResponse.status >= 300) {
+        const errorParsed = parseErrorBody(parsedJson);
+        if (errorParsed.ok) {
+          const errBody = errorParsed.value;
+          const failure: ServiceCallFailure = {
+            ok: false,
+            kind: mapErrorCodeToKind(errBody.code),
+            code: errBody.code,
+            status: rawResponse.status,
+            message: errBody.message,
+            ...(errBody.retryAfterSeconds !== undefined
+              ? { retryAfterSeconds: errBody.retryAfterSeconds }
+              : {}),
+            ...(errBody.storedHostNumber !== undefined
+              ? { storedHostNumber: errBody.storedHostNumber }
+              : {}),
+            ...(errBody.unclaimed !== undefined
+              ? { unclaimed: errBody.unclaimed }
+              : {}),
+            ...skew,
+          };
+
+          if (
+            attempt === 0 &&
+            options.authenticated !== false &&
+            this.adoptHostNumber !== undefined &&
+            errBody.code === "HOST_STALE" &&
+            errBody.unclaimed === true &&
+            errBody.storedHostNumber !== undefined &&
+            errBody.storedHostNumber > host.hostNumber
+          ) {
+            let adopted = false;
+            try {
+              adopted = await this.adoptHostNumber(errBody.storedHostNumber);
+            } catch {
+              adopted = false;
+            }
+            if (adopted) {
+              continue;
+            }
+          }
+
+          return failure;
+        }
+        return {
+          ok: false,
+          kind: mapHttpStatusFallbackKind(rawResponse.status),
+          status: rawResponse.status,
+          message: `Service returned HTTP ${rawResponse.status}.`,
+          ...skew,
+        };
+      }
+
+      const validated = options.parse(parsedJson);
+      if (!validated.ok) {
         return {
           ok: false,
           kind: "INVALID_RESPONSE",
           status: rawResponse.status,
-          message: `Invalid JSON response (HTTP ${rawResponse.status}).`,
+          message: validated.error,
           ...skew,
         };
       }
-    }
 
-    if (rawResponse.status < 200 || rawResponse.status >= 300) {
-      const errorParsed = parseErrorBody(parsedJson);
-      if (errorParsed.ok) {
-        const errBody = errorParsed.value;
-        return {
-          ok: false,
-          kind: mapErrorCodeToKind(errBody.code),
-          code: errBody.code,
-          status: rawResponse.status,
-          message: errBody.message,
-          ...(errBody.retryAfterSeconds !== undefined
-            ? { retryAfterSeconds: errBody.retryAfterSeconds }
-            : {}),
-          ...(errBody.storedHostNumber !== undefined
-            ? { storedHostNumber: errBody.storedHostNumber }
-            : {}),
-          ...skew,
-        };
-      }
       return {
-        ok: false,
-        kind: mapHttpStatusFallbackKind(rawResponse.status),
+        ok: true,
+        data: validated.value,
         status: rawResponse.status,
-        message: `Service returned HTTP ${rawResponse.status}.`,
-        ...skew,
-      };
-    }
-
-    const validated = options.parse(parsedJson);
-    if (!validated.ok) {
-      return {
-        ok: false,
-        kind: "INVALID_RESPONSE",
-        status: rawResponse.status,
-        message: validated.error,
         ...skew,
       };
     }
 
     return {
-      ok: true,
-      data: validated.value,
-      status: rawResponse.status,
-      ...skew,
+      ok: false,
+      kind: "HTTP_ERROR",
+      message: "Service request failed after retry.",
     };
   }
 }

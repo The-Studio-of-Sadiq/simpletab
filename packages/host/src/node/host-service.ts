@@ -27,14 +27,16 @@ import {
   type OpTournament,
 } from "@simpletab/core/ops";
 import { BUILT_IN_ROLES, hasPermission, type Role } from "@simpletab/core/permissions";
-import { project } from "@simpletab/core/projection";
+import { project, projectOp } from "@simpletab/core/projection";
 import type { Tournament, TournamentPreferences } from "@simpletab/core/types";
 import type { BackendApplicationContribution } from "@theia/core/lib/node";
 import { injectable } from "@theia/core/shared/inversify";
+import { SCHEMA_VERSION } from "@simpletab/core/wire";
 import {
   DEFAULT_ONLINE_SETTINGS,
   type ArchiveStatus,
   type BallotCollectionMode,
+  type CloseOnlineBallotsResult,
   type CreateDemoResult,
   type DevicesStatus,
   type PromoteParams,
@@ -54,10 +56,13 @@ import {
   type OpUndoInfo,
   type ProjectedState,
   type PublishStatus,
+  type RequestServiceKeyParams,
+  type RequestServiceKeyResult,
   type StateChangedEvent,
   type SubmitResult,
   type SyncStatus,
 } from "../common/host-protocol";
+import type { PagesDeployer } from "../common/pages-deploy";
 import type { CredentialsFetchClient } from "../common/credentials-protocol";
 import { assertMayHostWithExtensions, getExtensionsRuntime } from "./extensions-runtime";
 import { seedDemoTournament } from "./demo-fixture";
@@ -76,14 +81,14 @@ import { DeviceMode } from "./device/device-mode";
 import { ProjectionStream } from "./collab/projection-stream";
 import { ReplicaFeed } from "./collab/replica-feed";
 import { exportDivergent } from "./handover/divergent";
-import { restoreHiddenFields } from "./collab/hidden-fields";
+import { prepareAiProposal, restoreHiddenRecordData } from "./collab/hidden-fields";
 import { isProposalsOnly, wrapAsProposal } from "./cli-server";
 import { verifyQrBallot } from "./collab/qr-intake";
 import { buildProjectedStateFor } from "./state/projected-state";
 import { Archiver } from "./publish/archiver";
 import { IpcGitHubArchiver } from "./publish/github-archive-client";
 import { IpcPagesDeployer } from "./publish/pages-deploy-client";
-import { Publisher } from "./publish/publisher";
+import { Publisher, type PublishFetch } from "./publish/publisher";
 import { buildRoundFiles } from "./publish/round-files";
 import { IpcCredentialsFetchClient } from "./sync/credentials-ipc-client";
 import { SyncScheduler } from "./sync/scheduler";
@@ -234,9 +239,12 @@ export class HostServiceImpl
   private demoTempDir: string | null = null;
   private prewarmWorkers = false;
   private credentialsFetchClient: CredentialsFetchClient = new IpcCredentialsFetchClient();
+  private serviceClient: ServiceClient | null = null;
   private syncScheduler: SyncScheduler | null = null;
   private publisher: Publisher | null = null;
   private pagesDeployer: IpcPagesDeployer | null = null;
+  private customPagesDeployer: PagesDeployer | null = null;
+  private publishFetchImpl: PublishFetch | undefined;
   private archiver: Archiver | null = null;
   private collab: HostCollab | null = null;
   private deviceMode: DeviceMode | null = null;
@@ -260,6 +268,14 @@ export class HostServiceImpl
 
   setCredentialsFetchClient(client: CredentialsFetchClient): void {
     this.credentialsFetchClient = client;
+  }
+
+  setPagesDeployer(deployer: PagesDeployer | null): void {
+    this.customPagesDeployer = deployer;
+  }
+
+  setPublishFetch(fetchImpl: PublishFetch | undefined): void {
+    this.publishFetchImpl = fetchImpl;
   }
 
   setClient(client: HostServiceClient | undefined): void {
@@ -832,20 +848,34 @@ export class HostServiceImpl
         );
       }
     }
-    if (patch.ballotsOrigin !== undefined && patch.ballotsOrigin.trim().length > 0) {
-      let parsed: URL;
-      try {
-        parsed = new URL(patch.ballotsOrigin.trim());
-      } catch {
-        throw new Error(`Invalid ballots service URL: "${patch.ballotsOrigin}".`);
-      }
-      const isLocal =
-        parsed.protocol === "http:" &&
-        (parsed.hostname === "localhost" ||
-          parsed.hostname === "127.0.0.1" ||
-          parsed.hostname === "[::1]");
-      if (parsed.protocol !== "https:" && !isLocal) {
-        throw new Error("Ballots service URL must use https:.");
+    let normalizedBallotsOrigin: string | undefined;
+    if (patch.ballotsOrigin !== undefined) {
+      const trimmedOrigin = patch.ballotsOrigin.trim();
+      if (trimmedOrigin.length === 0) {
+        normalizedBallotsOrigin = "";
+      } else {
+        let parsed: URL;
+        try {
+          parsed = new URL(trimmedOrigin);
+        } catch {
+          throw new Error(`Invalid ballots service URL: "${patch.ballotsOrigin}".`);
+        }
+        const isLocal =
+          parsed.protocol === "http:" &&
+          (parsed.hostname === "localhost" ||
+            parsed.hostname === "127.0.0.1" ||
+            parsed.hostname === "[::1]");
+        if (parsed.protocol !== "https:" && !isLocal) {
+          throw new Error("Ballots service URL must use https:.");
+        }
+        if (
+          parsed.username !== "" ||
+          parsed.password !== "" ||
+          parsed.origin === "null"
+        ) {
+          throw new Error(`Invalid ballots service URL: "${patch.ballotsOrigin}".`);
+        }
+        normalizedBallotsOrigin = parsed.origin;
       }
     }
     if (patch.cloudflareAccountId !== undefined) {
@@ -866,13 +896,18 @@ export class HostServiceImpl
     }
 
     const current = this.readOnlineSettings(this.engine);
+    if (current.closedAt !== undefined && patch.ballotPortal === true) {
+      throw new Error(
+        "Online ballots for this tournament have been closed and cannot be reopened.",
+      );
+    }
     const nextCdnHost =
       patch.cdnHost !== undefined
         ? patch.cdnHost.trim().toLowerCase()
         : current.cdnHost;
     const nextBallotsOrigin =
-      patch.ballotsOrigin !== undefined
-        ? patch.ballotsOrigin.trim()
+      normalizedBallotsOrigin !== undefined
+        ? normalizedBallotsOrigin
         : current.ballotsOrigin;
     const nextCloudflareAccountId =
       patch.cloudflareAccountId !== undefined
@@ -917,6 +952,7 @@ export class HostServiceImpl
         ? { githubRepo: nextGithubRepo }
         : {}),
       ...(nextMirror === true ? { githubArchiveMirror: true } : {}),
+      ...(current.closedAt !== undefined ? { closedAt: current.closedAt } : {}),
     };
     this.engine.database
       .prepare(
@@ -946,6 +982,14 @@ export class HostServiceImpl
       }
     }
     this.syncScheduler?.updateSettings(next);
+    if (
+      current.ballotsOrigin !== next.ballotsOrigin &&
+      next.ballotPortal &&
+      next.ballotCollection !== "qr_only" &&
+      next.closedAt === undefined
+    ) {
+      void this.syncScheduler?.pullNow();
+    }
     if (patch.ballotCollection !== undefined) {
       this.scheduleRoundFilesBuild();
     }
@@ -957,6 +1001,138 @@ export class HostServiceImpl
     return next;
   }
 
+  /**
+   * Sends an unauthenticated key request for the open tournament to the ballot service and
+   * persists only `keyRequestedAt` on success. Contact details never enter state, changelog, or logs.
+   */
+  async requestServiceKey(
+    params: RequestServiceKeyParams,
+  ): Promise<RequestServiceKeyResult> {
+    try {
+      if (this.remote() !== null) {
+        this.assertNotDevice("request a tournament key");
+      }
+      if (!hasPermission(this.localRole, "credentials.manage")) {
+        return {
+          ok: false,
+          error: "Only the host owner can request a tournament key.",
+        };
+      }
+      if (this.engine === null || this.serviceClient === null) {
+        return { ok: false, error: "No tournament is currently open." };
+      }
+      const state = this.engine.getState();
+      if (state === null) {
+        return { ok: false, error: "No tournament is currently open." };
+      }
+      const contact = typeof params?.contact === "string" ? params.contact.trim() : "";
+      if (contact.length === 0) {
+        return {
+          ok: false,
+          error: "Enter contact details so the service administrator can return the key.",
+        };
+      }
+      const note = typeof params?.note === "string" ? params.note.trim() : "";
+      const res = await this.serviceClient.requestKey({
+        schema: SCHEMA_VERSION,
+        slug: state.tournament.slug,
+        contact,
+        note,
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.message };
+      }
+      await this.updateOnlineSettings({ keyRequestedAt: res.data.requestedAt });
+      return { ok: true, requestedAt: res.data.requestedAt };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+
+  /**
+   * Performs one last pull so no submitted ballot is left behind, then closes the tournament on
+   * the ballot service (`POST /v1/host/close`), records `closedAt`, and switches the portal off.
+   */
+  async closeOnlineBallots(): Promise<CloseOnlineBallotsResult> {
+    this.assertNotDevice("close online ballots for this tournament");
+    if (!hasPermission(this.localRole, "credentials.manage")) {
+      return {
+        ok: false,
+        error: "Only the host owner can close online ballots.",
+      };
+    }
+    if (this.replacedBy !== undefined) {
+      return {
+        ok: false,
+        error: this.replacedMessage(this.replacedBy),
+      };
+    }
+    const targetEngine = this.engine;
+    if (
+      targetEngine === null ||
+      this.serviceClient === null ||
+      this.syncScheduler === null
+    ) {
+      return { ok: false, error: "No tournament is currently open." };
+    }
+
+    const current = this.readOnlineSettings(targetEngine);
+    if (current.closedAt !== undefined) {
+      return {
+        ok: true,
+        closedAt: current.closedAt,
+        onlineSettings: current,
+      };
+    }
+
+    const pullResult = await this.syncScheduler.pullBeforeClose();
+    if (this.engine !== targetEngine) {
+      return { ok: false, error: "No tournament is currently open." };
+    }
+    if (!pullResult.ok) {
+      return {
+        ok: false,
+        error: `Cannot close online ballots because the final pull failed (${pullResult.reason}), so submitted ballots might still be waiting on the service. Existing submissions stay in the service anyway; fix the issue and try again.`,
+      };
+    }
+
+    const closeRes = await this.serviceClient.closeTournament();
+    if (this.engine !== targetEngine) {
+      return { ok: false, error: "No tournament is currently open." };
+    }
+    if (!closeRes.ok) {
+      return {
+        ok: false,
+        error: `Could not close online ballots: ${closeRes.message} Existing submissions stay in the service anyway, and the local tournament is unaffected.`,
+      };
+    }
+
+    const latest = this.readOnlineSettings(targetEngine);
+    const closedAt = (this.clock?.() ?? new Date()).toISOString();
+    const next: OnlineSettings = {
+      ...latest,
+      ballotPortal: false,
+      closedAt,
+    };
+    targetEngine.database
+      .prepare(
+        "INSERT INTO meta(key, value) VALUES ('online_settings', ?) " +
+          "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      )
+      .run(JSON.stringify(next));
+    this.syncScheduler?.updateSettings(next);
+    this.scheduleRoundFilesBuild();
+    this.emitStateChanged({
+      seq: targetEngine.head().seq,
+      type: "settings.online_updated",
+      writes: [],
+    });
+    return { ok: true, closedAt, onlineSettings: next };
+  }
+
   async getSyncStatus(): Promise<SyncStatus> {
     if (this.syncScheduler !== null) {
       return this.syncScheduler.getSyncStatus();
@@ -966,6 +1142,8 @@ export class HostServiceImpl
       active: false,
       hostNumber: 1,
       ackedThrough: 0,
+      setAsideCount: 0,
+      setAsideSubmissions: [],
       consecutiveFailures: 0,
     };
   }
@@ -975,6 +1153,22 @@ export class HostServiceImpl
       return this.getSyncStatus();
     }
     return this.syncScheduler.pullNow();
+  }
+
+  async retrySetAsideSubmission(submissionId: string): Promise<SyncStatus> {
+    this.assertNotDevice("retry a set-aside online submission; only the host handles inbox items");
+    if (this.syncScheduler === null) {
+      return this.getSyncStatus();
+    }
+    return this.syncScheduler.retrySetAsideSubmission(submissionId);
+  }
+
+  async dismissSetAsideSubmission(submissionId: string): Promise<SyncStatus> {
+    this.assertNotDevice("dismiss a set-aside online submission; only the host handles inbox items");
+    if (this.syncScheduler === null) {
+      return this.getSyncStatus();
+    }
+    return this.syncScheduler.dismissSetAsideSubmission(submissionId);
   }
 
   async publishNow(): Promise<PublishStatus> {
@@ -1160,8 +1354,11 @@ export class HostServiceImpl
       fetchClient: this.credentialsFetchClient,
       getHostIdentity: () => readHostIdentity(nextEngine.database),
       getBaseUrl: () => this.readOnlineSettings(nextEngine).ballotsOrigin,
+      adoptHostNumber: (nextHostNumber) =>
+        this.adoptHostNumber(nextEngine, nextHostNumber),
       ...(this.clock !== undefined ? { clock: this.clock } : {}),
     });
+    this.serviceClient = serviceClient;
 
     this.syncScheduler = new SyncScheduler({
       engine: nextEngine,
@@ -1265,6 +1462,7 @@ export class HostServiceImpl
       publicSiteAssetsDir: resolvePublicSiteAssetsDir(),
       workspaceDir: path.dirname(dbPath),
       onPublished: () => this.archiver?.handlePublished(),
+      ...(this.publishFetchImpl !== undefined ? { fetchImpl: this.publishFetchImpl } : {}),
       ...(this.clock !== undefined ? { clock: this.clock } : {}),
     });
 
@@ -1341,7 +1539,10 @@ export class HostServiceImpl
     return this.githubArchiver;
   }
 
-  private getPagesDeployer(): IpcPagesDeployer {
+  private getPagesDeployer(): PagesDeployer {
+    if (this.customPagesDeployer !== null) {
+      return this.customPagesDeployer;
+    }
     if (this.pagesDeployer === null) {
       this.pagesDeployer = new IpcPagesDeployer();
     }
@@ -1375,6 +1576,7 @@ export class HostServiceImpl
       this.syncScheduler.dispose();
       this.syncScheduler = null;
     }
+    this.serviceClient = null;
     if (this.publisher !== null) {
       this.publisher.dispose();
       this.publisher = null;
@@ -1435,6 +1637,28 @@ export class HostServiceImpl
       errors: [...result.errors],
       ...(result.current !== undefined ? { current: { ...result.current } } : {}),
       ...(result.lockId !== undefined ? { lockId: result.lockId } : {}),
+    };
+  }
+
+  private mapAiProposalResult(result: HostApplyResult, role: Role): SubmitResult {
+    const mapped = this.mapApplyResult(result);
+    if (!mapped.ok || mapped.committedPayload === undefined) return mapped;
+    const projected = projectOp(
+      { type: "proposal.create", payload: mapped.committedPayload },
+      role,
+    );
+    return {
+      ...mapped,
+      committedPayload:
+        projected?.payload ??
+        {
+          id:
+            typeof mapped.committedPayload === "object" &&
+            mapped.committedPayload !== null &&
+            "id" in mapped.committedPayload
+              ? mapped.committedPayload.id
+              : "",
+        },
     };
   }
 
@@ -1534,6 +1758,9 @@ export class HostServiceImpl
           ? { githubRepo: parsed.githubRepo }
           : {}),
         ...(parsed.githubArchiveMirror === true ? { githubArchiveMirror: true } : {}),
+        ...(typeof parsed.closedAt === "string" && parsed.closedAt.length > 0
+          ? { closedAt: parsed.closedAt }
+          : {}),
       };
     } catch {
       return { ...DEFAULT_ONLINE_SETTINGS };
@@ -1601,6 +1828,35 @@ export class HostServiceImpl
         : {}),
       ...(this.replacedBy !== undefined ? { replacedBy: { ...this.replacedBy } } : {}),
     };
+  }
+
+  private adoptHostNumber(engine: HostEngine, nextHostNumber: number): boolean {
+    if (this.engine !== engine) {
+      return false;
+    }
+    if (this.replacedBy !== undefined || readReplacedInfo(engine) !== undefined) {
+      return false;
+    }
+    if (!Number.isInteger(nextHostNumber) || nextHostNumber < 1) {
+      return false;
+    }
+    const current = readHostNumber(engine.database);
+    if (nextHostNumber <= current) {
+      return false;
+    }
+    engine.database
+      .prepare(
+        "INSERT INTO meta(key, value) VALUES ('host_number', ?) " +
+          "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      )
+      .run(String(nextHostNumber));
+    this.syncScheduler?.setHostNumber(nextHostNumber);
+    this.emitStateChanged({
+      seq: engine.head().seq,
+      type: "host.number_adopted",
+      writes: [],
+    });
+    return true;
   }
 
   private replacedMessage(info: ReplacedInfo): string {
@@ -1679,14 +1935,30 @@ export class HostServiceImpl
           throw new Error("The change was not in a form the host understands.");
         }
         const { forced: _forced, ...op } = request as OpRequest & { forced?: boolean };
-        const current = engine.getState();
-        const safe = current === null ? op : restoreHiddenFields(op, current, actor.role);
         if (isProposalsOnly(actor.role)) {
           // The AI never changes the tournament itself: its change becomes a proposal (section 6).
-          const wrapped = wrapAsProposal(safe, engine.registry);
+          const wrapped = wrapAsProposal(op, engine.registry);
           if (!wrapped.ok) return { ok: false, code: "FORBIDDEN", errors: wrapped.errors } satisfies SubmitResult;
-          return this.mapApplyResult(await engine.submit(wrapped.request, actor));
+          const current = engine.getState();
+          if (current === null) {
+            return { ok: false, code: "NO_TOURNAMENT", errors: ["No tournament is currently open."] } satisfies SubmitResult;
+          }
+          const prepared = prepareAiProposal(wrapped.request.payload.op, current, actor.role);
+          if (!prepared.ok) return prepared satisfies SubmitResult;
+          const proposalRequest: OpRequest = {
+            ...wrapped.request,
+            payload: {
+              ...wrapped.request.payload,
+              op: prepared.op,
+            },
+          };
+          return this.mapAiProposalResult(
+            await engine.submit(proposalRequest, actor),
+            actor.role,
+          );
         }
+        const current = engine.getState();
+        const safe = current === null ? op : restoreHiddenRecordData(op, current, actor.role);
         return this.mapApplyResult(await engine.submit(safe, actor));
       }
       case "undo": {

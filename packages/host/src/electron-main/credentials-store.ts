@@ -40,7 +40,6 @@ const TOKEN_MIN_LENGTH = 16;
 const GITHUB_TOKEN_RE = /^[A-Za-z0-9_-]{16,}$/;
 const EMAIL_ADDRESS_RE = /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/;
 const DISPLAY_EMAIL_RE = /^[^<>]+<\s*([^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)\s*>$/;
-const DEFAULT_BALLOTS_BASE_URL = "https://ballots.simpletab.org";
 const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
 const ALLOWED_HTTP_METHODS = new Set(["GET", "POST", "PUT", "DELETE"]);
 
@@ -59,10 +58,19 @@ function resolveServiceUrl(
       "Service request path must start with a single '/'.",
     );
   }
+  const envBase = process.env.SIMPLETAB_BALLOTS_URL?.trim();
   const rawBase =
     baseUrlInput && baseUrlInput.trim().length > 0
       ? baseUrlInput.trim()
-      : process.env.SIMPLETAB_BALLOTS_URL ?? DEFAULT_BALLOTS_BASE_URL;
+      : envBase && envBase.length > 0
+        ? envBase
+        : "";
+  if (rawBase.length === 0) {
+    throw new CredentialsFetchError(
+      "INVALID_REQUEST",
+      "Ballot service address is not configured. Set it under Online settings or SIMPLETAB_BALLOTS_URL.",
+    );
+  }
 
   let parsedBase: URL;
   try {

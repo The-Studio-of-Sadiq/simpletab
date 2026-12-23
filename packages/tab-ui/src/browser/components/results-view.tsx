@@ -633,6 +633,15 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         />
       </div>
 
+      {status.device === undefined &&
+      (status.syncStatus?.setAsideCount ?? 0) > 0 ? (
+        <div className="simpletab-status-error" role="alert">
+          {t("results.setAsideWarning", {
+            count: status.syncStatus?.setAsideCount ?? 0,
+          })}
+        </div>
+      ) : null}
+
       <LockBanner
         locks={status.locks}
         rounds={state.rounds}

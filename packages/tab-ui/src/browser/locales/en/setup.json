@@ -22,6 +22,7 @@
   "setup.creating": "Creating tournament…",
   "setup.createdSuccess": "Created tournament {name} ({slug}) at {dbPath}.",
   "setup.openedSuccess": "Opened tournament {slug}.",
+  "setup.reopenFailed": "Could not open the tournament in this folder: {message}",
   "setup.settingsSectionTitle": "Core settings",
   "setup.currentTournament": "Current tournament: {name} ({slug})",
   "setup.minSpeakerScore": "Minimum speaker score",

@@ -22,6 +22,7 @@
   "setup.creating": "টুর্নামেন্ট তৈরি হচ্ছে…",
   "setup.createdSuccess": "{dbPath}-এ টুর্নামেন্ট {name} ({slug}) তৈরি হয়েছে।",
   "setup.openedSuccess": "টুর্নামেন্ট {slug} খোলা হয়েছে।",
+  "setup.reopenFailed": "এই ফোল্ডারের টুর্নামেন্টটি খোলা যায়নি: {message}",
   "setup.settingsSectionTitle": "মূল সেটিংস",
   "setup.currentTournament": "বর্তমান টুর্নামেন্ট: {name} ({slug})",
   "setup.minSpeakerScore": "বক্তার সর্বনিম্ন স্কোর",

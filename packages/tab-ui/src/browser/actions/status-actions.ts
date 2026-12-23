@@ -61,6 +61,81 @@ export const pullNowAction: SimpleTabAction<
   },
 });
 
+type SetAsideArgs = { submissionId: string };
+
+async function promptForSetAside(
+  ctx: ActionContext,
+): Promise<SetAsideArgs | undefined> {
+  const items = ctx.store.getStatus().syncStatus?.setAsideSubmissions ?? [];
+  const submissionId = await ctx.prompts.pick(
+    items.map((item) => ({
+      label: item.participantName ?? t("status.setAsideUnknownParticipant"),
+      description: `${item.type} · ${item.roundId}`,
+      detail: item.reasons.join(" "),
+      value: item.submissionId,
+    })),
+    t("action.status.pickSetAside"),
+  );
+  return submissionId === undefined ? undefined : { submissionId };
+}
+
+export const retrySetAsideAction: SimpleTabAction<
+  SetAsideArgs,
+  { ok: true } | { ok: false; errors: string[] }
+> = defineAction({
+  id: "simpletab.status.retry-set-aside",
+  labelKey: "action.status.retrySetAside",
+  page: STATUS_PAGE,
+  isEnabled: (snapshot) =>
+    snapshot.status.open &&
+    (snapshot.status.syncStatus?.setAsideCount ?? 0) > 0,
+  prompt: promptForSetAside,
+  async run(ctx, { submissionId }) {
+    try {
+      await ctx.store.retrySetAsideSubmission(submissionId);
+      return { ok: true };
+    } catch (error) {
+      return failure(error);
+    }
+  },
+});
+
+export const dismissSetAsideAction: SimpleTabAction<
+  SetAsideArgs,
+  { ok: true } | { ok: false; errors: string[] }
+> = defineAction({
+  id: "simpletab.status.dismiss-set-aside",
+  labelKey: "action.status.dismissSetAside",
+  page: STATUS_PAGE,
+  isEnabled: (snapshot) =>
+    snapshot.status.open &&
+    (snapshot.status.syncStatus?.setAsideCount ?? 0) > 0,
+  async prompt(ctx) {
+    const args = await promptForSetAside(ctx);
+    if (args === undefined) return undefined;
+    const item = ctx.store
+      .getStatus()
+      .syncStatus?.setAsideSubmissions?.find(
+        (candidate) => candidate.submissionId === args.submissionId,
+      );
+    const participantName =
+      item?.participantName ?? t("status.setAsideUnknownParticipant");
+    const confirmed = await ctx.prompts.confirm(
+      t("action.status.dismissSetAside"),
+      t("status.setAsideDismissConfirm", { participantName }),
+    );
+    return confirmed ? args : undefined;
+  },
+  async run(ctx, { submissionId }) {
+    try {
+      await ctx.store.dismissSetAsideSubmission(submissionId);
+      return { ok: true };
+    } catch (error) {
+      return failure(error);
+    }
+  },
+});
+
 export const createDemoTournamentAction: SimpleTabAction<
   { directory: string },
   { ok: true; result: CreateDemoResult } | { ok: false; errors: string[] }
@@ -91,5 +166,7 @@ export const createDemoTournamentAction: SimpleTabAction<
 export const STATUS_ACTIONS = [
   runFullCheckAction,
   pullNowAction,
+  retrySetAsideAction,
+  dismissSetAsideAction,
   createDemoTournamentAction,
 ] as const;

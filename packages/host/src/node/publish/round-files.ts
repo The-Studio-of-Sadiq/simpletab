@@ -38,6 +38,7 @@ import {
   questionsForFeedbackSource,
 } from "@simpletab/core/lib/feedback/questions";
 import { feedbackScoreStep } from "@simpletab/core/lib/scoring/validator";
+import { selfCheckInError } from "@simpletab/core/lib/selfCheckIn";
 import type { OpRound, TournamentState } from "@simpletab/core/ops";
 import type { LinkRecord } from "@simpletab/core/projection";
 import type {
@@ -471,13 +472,20 @@ async function buildSingleRoundOutput(
 
   const forms: Record<string, FormDefinition> = {};
   const checkinFormId = `checkin-${round.id}`;
-  const checkinDef: CheckInFormDefinition = {
-    id: checkinFormId,
-    kind: "checkin",
-    roundId: round.id,
-    roundName: round.name,
-  };
-  forms[checkinFormId] = checkinDef;
+  const checkInAllowed =
+    selfCheckInError(state.tournament.preferences, state.rounds, {
+      roundId: round.id,
+      available: true,
+    }) === null;
+  if (checkInAllowed) {
+    const checkinDef: CheckInFormDefinition = {
+      id: checkinFormId,
+      kind: "checkin",
+      roundId: round.id,
+      roundName: round.name,
+    };
+    forms[checkinFormId] = checkinDef;
+  }
 
   const ballotMode = ballotModeFor(round, {
     format: state.tournament.format,
@@ -688,7 +696,9 @@ async function buildSingleRoundOutput(
       }
     }
 
-    participantForms.push(checkinFormId);
+    if (checkInAllowed) {
+      participantForms.push(checkinFormId);
+    }
 
     const row: RoundBundleRow = {
       room,

@@ -122,13 +122,53 @@ describe("live collaboration end to end", () => {
     // Equity cannot see release changes in the changelog either, so it does not see this proposal.
     expect((await equity.service.getState())?.proposals).toEqual([]);
 
-    // Other areas are refused in words; the AI cannot accept, reject or undo.
+    // A team edit is proposed, preserves the hidden passcode, and changes only after acceptance.
     const team = (await ai.service.getState())!.teams[0]!;
-    expect(await ai.service.submit({ type: "team.update", payload: { team } })).toMatchObject({
+    const teamProposal = await ai.service.submit({
+      type: "team.update",
+      payload: { team: { ...team, name: "AI Team Rename" } },
+    });
+    expect(teamProposal).toMatchObject({ ok: true });
+    const teamProposalPayload = teamProposal.ok ? JSON.stringify(teamProposal.committedPayload) : "";
+    expect(teamProposalPayload).not.toContain("PRIVATE_PASSCODE_VALUE");
+    const teamProposalId = teamProposal.ok
+      ? (teamProposal.committedPayload as { id: string }).id
+      : "";
+    expect((await host.getState())?.teams.find((item) => item.id === team.id)?.name).toBe(team.name);
+    expect(await host.submit({ type: "proposal.accept", payload: { proposalId: teamProposalId } })).toMatchObject({ ok: true });
+    const acceptedTeam = (await host.getState())?.teams.find((item) => item.id === team.id)!;
+    expect(acceptedTeam.name).toBe("AI Team Rename");
+    expect(acceptedTeam.privatePasscode).toBe("PRIVATE_PASSCODE_VALUE");
+    const teamKey = `team:${team.id}` as const;
+    const teamVersion = (await host.getState())!.versions[teamKey] ?? 0;
+    const staleTeamUpdate = await ai.service.submit({
+      type: "team.update",
+      payload: { team },
+      expectedVersions: { [teamKey]: teamVersion - 1 },
+    });
+    expect(staleTeamUpdate).toMatchObject({
+      ok: false,
+      code: "VERSION_CONFLICT",
+      errors: [expect.stringContaining(teamKey)],
+    });
+
+    // Closed and person-only areas are still refused; the AI cannot accept, reject or undo.
+    expect(await ai.service.submit({ type: "checkin.set_venue", payload: {} })).toMatchObject({
       ok: false,
       code: "FORBIDDEN",
       errors: [expect.stringMatching(/only propose changes/)],
     });
+    for (const [type, payload] of [
+      ["roles.update", { customGroups: [] }],
+      ["adjudicator.update_scores", { adjudicatorId: "adj-chair", baseScore: 8 }],
+      ["settings.resave_ballots", { changedKeys: [] }],
+    ] as const) {
+      expect(await ai.service.submit({ type, payload })).toMatchObject({
+        ok: false,
+        code: "FORBIDDEN",
+        errors: [expect.stringContaining(type)],
+      });
+    }
     expect(await ai.service.submit({ type: "proposal.accept", payload: { proposalId } })).toMatchObject({
       ok: false,
       code: "FORBIDDEN",
@@ -358,4 +398,63 @@ describe("live collaboration end to end", () => {
       expect(await assistant.service.receiveQrBallot(forged)).toMatchObject({ ok: false, kind: "no_matching_key" });
     },
   );
+
+  it("keeps staff devices connected and accepts reconnects when the host raises its host_number", async () => {
+    const newDir = tempDir("simpletab-e2e-hostnum-promoted-");
+    const { host, address } = await makeHost();
+    const director = await makeDevice(host, address, "tab_director", "Director laptop");
+    const equity = await makeDevice(host, address, "equity", "Equity laptop");
+
+    expect((await director.service.status()).device?.connection).toBe("connected");
+    expect((await equity.service.status()).device?.connection).toBe("connected");
+    expect(director.store.loadBestHost()?.hostNumber).toBe(1);
+
+    // Host adopts a higher host_number (e.g. after key reissue on the ballot service).
+    const internal = host as unknown as {
+      engine: HostEngine;
+      adoptHostNumber(engine: HostEngine, nextHostNumber: number): boolean;
+    };
+    expect(internal.adoptHostNumber(internal.engine, 2)).toBe(true);
+    expect((await host.status()).hostNumber).toBe(2);
+
+    // Already-connected devices remain connected and continue syncing ops.
+    const team = (await host.getState())!.teams.find((t) => t.id === "team-og")!;
+    expect(
+      await host.submit({ type: "team.update", payload: { team: { ...team, name: "After Reissue" } } }),
+    ).toMatchObject({ ok: true });
+    await vi.waitFor(async () => {
+      expect((await director.service.getState())?.teams.find((t) => t.id === "team-og")?.name).toBe("After Reissue");
+      expect((await equity.service.getState())?.teams.find((t) => t.id === "team-og")?.name).toBe("After Reissue");
+      expect((await director.service.status()).device?.connection).toBe("connected");
+      expect((await equity.service.status()).device?.connection).toBe("connected");
+    });
+
+    // If a device drops and reconnects against the same host with higher hostNumber, it does NOT
+    // treat the host as replaced or superseded, and updates its remembered bestHost to 2.
+    await host.setDevicesEnabled(false);
+    await vi.waitFor(async () => {
+      expect((await director.service.status()).device?.connection).not.toBe("connected");
+    });
+    const port = Number(address.split(":")[1]);
+    host.setCollabListen({ port, host: "127.0.0.1" });
+    await host.setDevicesEnabled(true);
+    await vi.waitFor(
+      async () => {
+        expect((await director.service.status()).device?.connection).toBe("connected");
+        expect((await equity.service.status()).device?.connection).toBe("connected");
+      },
+      { timeout: 15_000, interval: 100 },
+    );
+    expect((await host.status()).replacedBy).toBeUndefined();
+    expect(director.store.loadBestHost()?.hostNumber).toBe(2);
+    expect(equity.store.loadBestHost()?.hostNumber).toBe(2);
+
+    // Promoting that director later chooses hostNumber > 2 (not tying with 2).
+    await host.setDevicesEnabled(false);
+    await vi.waitFor(async () => {
+      expect((await director.service.status()).device?.connection).not.toBe("connected");
+    });
+    const promoted = await director.service.promoteToHost({ directory: newDir });
+    expect(promoted.hostNumber).toBe(3);
+  }, 45_000);
 });

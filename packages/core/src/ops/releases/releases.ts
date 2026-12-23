@@ -119,6 +119,12 @@ function isBreakGate(gate: string): boolean {
   return gate === "break" || gate === "break_category_published";
 }
 
+export const RELEASE_GATE_NAMES: readonly ReleaseGateName[] = [
+  "break",
+  "break_category_published",
+  ...(Array.from(GATE_TO_BOOLEAN_KIND.keys()) as ReleaseGateName[]),
+];
+
 export const releaseSetGateOp: OpDef<ReleaseSetGatePayload> = {
   type: "release.set_gate",
   permission: "releases.manage",

@@ -1,7 +1,7 @@
 import type { HostStatus, ProjectedState } from "@simpletab/host/lib/common/host-protocol";
 import * as React from "@theia/core/shared/react";
 import type { ActionRunner } from "../actions/action";
-import { isExtensionsLoadedError, restartSimpleTabAction } from "../actions/extensions-actions";
+import { formatHostOpenError, isExtensionsLoadedError, restartSimpleTabAction } from "../actions/extensions-actions";
 import { openTournamentAction, type OpenTournamentActionResult } from "../actions/setup-actions";
 import { t } from "../i18n";
 import type { PageNavigateHandler } from "../workflow/page-navigation";
@@ -36,7 +36,7 @@ export const SetupView: React.FC<SetupViewProps> = ({ state, status, run, onPick
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
       setExtensionsRefused(isExtensionsLoadedError(message));
-      setError(isExtensionsLoadedError(message) ? t("extensions.refusedToHost") : message);
+      setError(formatHostOpenError(cause));
     }
   };
 

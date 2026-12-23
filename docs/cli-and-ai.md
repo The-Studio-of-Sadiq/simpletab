@@ -7,14 +7,15 @@ This guide is for the people running a tournament. It explains how to let an AI 
 An AI agent works through `simpletab`, a command-line tool that pairs with the host like any staff laptop. Paired with the **AI** role, it can:
 
 - read the tournament as the AI role sees it (`simpletab show …`);
-- **propose** changes to the draw, the allocation, results, the break and releases.
+- **propose** changes to teams, participants, motions, rooms, settings, the draw, the allocation, results, the break and releases.
 
 It cannot:
 
 - change anything directly. Every change it sends becomes a proposal, and nothing happens until a person accepts it;
 - accept or reject proposals, its own or anyone else's;
 - undo changes;
-- propose changes in any other area, such as teams, participants, motions, rooms or settings. The host refuses these with a reason.
+- propose changes to roles and permissions, adjudicator scores, check-ins, conflicts, rounds, links or devices, or ask to recalculate stored ballots. The host refuses these with a reason;
+- see emails, phone numbers, private links, passcodes or adjudicator scores. If it edits a team or a person, the host keeps those fields as they are.
 
 The host enforces these rules. They do not depend on the agent behaving well.
 
@@ -43,11 +44,18 @@ The pairing is stored in `~/.simpletab/cli` on that laptop, separate from the ap
 
 To stop an agent, remove its device on the Devices page. Its next command fails with exit code 3 and its pairing is cleared.
 
+## Connecting Kilo Code, Claude Code or another AI app
+
+AI apps that support MCP (Model Context Protocol) can use SimpleTab as a set of tools instead of typing commands. Pair the laptop first, as above, with the **AI** role. Then add `simpletab mcp` to the app's MCP settings. The settings for Kilo Code and for other apps are in [`packages/cli/README.md`](../packages/cli/README.md#mcp-server).
+
+The agent gets five tools: status, read, list the kinds of change, propose a change, and list proposals. The same rules apply as for the command line: it can propose and never decide.
+
 ## Reviewing proposals
 
 Open **Proposals** in the SimpleTab panel. The button shows how many are waiting, for example "Proposals (2)".
 
 - **Waiting for a decision** lists pending proposals, oldest first. Each shows the change type, who proposed it, when, and the change itself under "Details".
+- For teams, people, motions, rooms and settings, a table shows what would change: the value now and the proposed one. Passcodes and link keys are never shown.
 - **Accept** applies the change. You need the same permission as for making that change yourself, for example draw permissions to accept a draw change.
 - **Reject** discards it. You can add a reason, which the agent sees with `simpletab proposals list --all`.
 - **Decided** lists accepted and rejected proposals, newest first, with who decided and any reason.

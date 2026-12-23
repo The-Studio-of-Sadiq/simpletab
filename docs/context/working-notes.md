@@ -52,10 +52,12 @@ Checkpoints per milestone: `npm run bench`, `e2e:demo`, `e2e:collab`, `e2e:cli`,
 
 ## Known issues
 
-Open, found on 2026-12-23 while testing the installed app (neither comes from packaging, neither is fixed):
+The two found on 2026-12-23 in the installed app are fixed in the source (after `v0.1.0-alpha.2`, so that installer still has them): the app now reopens the tournament with its folder, and the projector shows a draw once it is released, whatever the public website setting says.
 
-- **After a restart the app reopens the tournament's folder but not the tournament.** The menu says "No tournament open" until the user picks the file through Setup, "Open existing tournament…".
-- **The projector never shows a released draw when the tournament's public draw setting is off**, as the WUDC preset sets it (`publicDrawMode: "off"`). It says "Draw not yet released." even after "Public draw" is released. The filter is `isDrawReleasedForRound` in `packages/core/src/projection/project.ts`. Whether the projector should follow that setting is for the author to decide.
+Open:
+
+- **The AI connector and CLI are not in the installer.** They run from a copy of the repository, with Node.
+- **Phone pages made before this fix keep offering check-in** until the host next changes something and republishes.
 
 Also worth knowing: after quitting, recent changes can still sit in `<slug>.simpletab.db-wal`. Copy the whole tournament folder, never the `.db` file alone.
 
@@ -82,11 +84,11 @@ A remembered page (`simpletab.pendingPage` in session storage) is now ignored wh
 
 Everything below passes automated tests only. None has been run with real accounts or hardware:
 
-- Cloudflare Pages publishing and the shared ballots service on a real Cloudflare account.
+- Cloudflare Pages publishing and the shared ballots service on a real Cloudflare account, including Cloudflare Access on `/admin`. On 2026-12-23 the whole flow ran against a **local** Worker (`npx wrangler dev`) with the real app and a phone-sized browser: key request, approval, reissue, submissions, close, archive.
 - The GitHub archive against a real tournament repository.
 - Two real laptops pairing over a venue network; promotion after a real host failure.
 - The webcam QR scanner on real hardware.
-- An AI agent on a real staff laptop; a click-through of the Proposals page.
+- An AI agent on a real staff laptop, or the MCP connector inside Kilo Code itself (on 2026-12-23 an MCP SDK client was paired with the running app on one laptop, and its proposals were accepted on the Proposals page).
 - The Windows installer on a second machine. It was built, installed, driven and uninstalled on the development laptop only (2026-12-23).
 
 Waiting for the author: sign-off of [M2.md](../checks/M2.md) and [M7.md](../checks/M7.md); a native speaker's read of the Bangla strings; the final curated extension list.

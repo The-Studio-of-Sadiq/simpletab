@@ -3,5 +3,11 @@
   "online.title": "Online",
   "online.addonsLegend": "Online add-ons",
   "online.ballotsLegend": "Ballot collection",
-  "online.ballotCollectionModeLabel": "How adjudicators send ballots"
+  "online.ballotCollectionModeLabel": "How adjudicators send ballots",
+  "online.closeSectionTitle": "Close online ballots",
+  "online.closeSectionHint": "Close the online ballot service when the tournament is over. This cannot be undone: participants can no longer submit, the service then archives the data, and the local tournament is not affected.",
+  "online.closeButton": "Close online ballots for this tournament",
+  "online.closingButton": "Closing online ballots…",
+  "online.closeConfirm": "Close online ballots for this tournament? This cannot be undone. Participants can no longer submit, the service then archives the data, and the local tournament is not affected.",
+  "online.closedAt": "Closed online at {closedAt}"
 }

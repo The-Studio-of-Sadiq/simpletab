@@ -15,9 +15,11 @@ import {
 import * as React from "react";
 import {
   clearCredentialSecretAction,
+  requestServiceKeyAction,
   setCredentialSecretAction,
   testCredentialSecretAction,
   type ClearSecretArgs,
+  type RequestServiceKeyArgs,
   type SecretFormValues,
   type SetSecretArgs,
   type TestSecretArgs,
@@ -97,6 +99,7 @@ interface RunnerHandlers {
   set?: (name: CredentialName, values: SecretFormValues) => void;
   clear?: (name: CredentialName) => void;
   test?: (name: CredentialName) => CredentialTestResult;
+  requestKey?: (args: RequestServiceKeyArgs) => { ok: true; requestedAt: string } | { ok: false; error: string };
 }
 
 function testRunner(handlers: RunnerHandlers): ActionRunner {
@@ -123,6 +126,16 @@ function testRunner(handlers: RunnerHandlers): ActionRunner {
               test,
               errors: [test.error ?? t("credentials.testFailedGeneric")],
             };
+      }
+      case requestServiceKeyAction.id: {
+        const reqArgs = args as RequestServiceKeyArgs;
+        const res = handlers.requestKey?.(reqArgs) ?? {
+          ok: true,
+          requestedAt: "2026-11-24T09:00:00.000Z",
+        };
+        return res.ok
+          ? { ok: true, status: [], requestedAt: res.requestedAt }
+          : { ok: false, errors: [res.error] };
       }
       default:
         throw new Error(`Unexpected action ${action.id}`);
@@ -220,9 +233,17 @@ describe("CredentialsView", () => {
     expect(screen.queryByLabelText("Ballot collection")).toBeNull();
     expect(screen.queryByLabelText("Public site host name")).toBeNull();
 
-    // Checklist shows 48h warning, M3 disabled note, and Online features link
+    // Checklist shows 48h warning, truthful step notes, and Online features link
     expect(screen.getByText(/at least 48 hours before your event/i)).toBeTruthy();
-    expect(screen.getByText(/Online service arrives in M3/i)).toBeTruthy();
+    expect(
+      screen.getByText(/Use the key request form under Tournament key above/i),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /Test checks locally that the stored CDN token decrypts and has a valid format/i,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(/use the Releases page/i)).toBeTruthy();
     expect(screen.getByText(/Online features are switched on in Online/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open Online" }));
     expect(onNavigate).toHaveBeenCalledWith("online");
@@ -277,7 +298,97 @@ describe("CredentialsView", () => {
     expect(
       screen.getByText("Approval pending since 2026-11-20T10:00:00.000Z"),
     ).toBeTruthy();
+    expect(
+      screen.getByText("Requested at 2026-11-20T10:00:00.000Z"),
+    ).toBeTruthy();
     expect(screen.getByText("Private ballot portal")).toBeTruthy();
     expect(screen.getByText("GitHub archive")).toBeTruthy();
+  });
+
+  it("submits a tournament key request form by Tournament key and shows instructions", async () => {
+    const requests: RequestServiceKeyArgs[] = [];
+    const Harness: React.FC = () => {
+      const [online, setOnline] = React.useState<OnlineSettings>({
+        ...DEFAULT_ONLINE_SETTINGS,
+      });
+      return (
+        <CredentialsView
+          state={makeState(BUILT_IN_ROLES.host_owner)}
+          status={makeStatus(online)}
+          available={true}
+          credentialsStatus={initialCredentials()}
+          run={testRunner({
+            requestKey: (args) => {
+              requests.push(args);
+              const requestedAt = "2026-11-24T11:22:33.000Z";
+              setOnline((prev) => ({ ...prev, keyRequestedAt: requestedAt }));
+              return { ok: true, requestedAt };
+            },
+          })}
+        />
+      );
+    };
+
+    render(<Harness />);
+
+    expect(
+      screen.getByText(/Your contact is sent to the ballot service/i),
+    ).toBeTruthy();
+    expect(screen.getByText(/paste it under "Tournament key"/i)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Contact"), {
+      target: { value: "organizer@example.org" },
+    });
+    fireEvent.change(screen.getByLabelText("Note (optional)"), {
+      target: { value: "120 teams" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Request key" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Requested at 2026-11-24T11:22:33.000Z")).toBeTruthy();
+    });
+    expect(requests).toEqual([
+      { contact: "organizer@example.org", note: "120 teams" },
+    ]);
+  });
+
+  it("moves focus from checklist step 1 button to the key request contact field when open, and disables it when closed", () => {
+    const { rerender } = render(
+      <CredentialsView
+        state={makeState(BUILT_IN_ROLES.host_owner)}
+        status={makeStatus()}
+        available={true}
+        credentialsStatus={initialCredentials()}
+        run={okRunner()}
+      />,
+    );
+
+    const jumpBtn = screen.getByRole("button", {
+      name: "Request tournament key",
+    }) as HTMLButtonElement;
+    expect(jumpBtn.disabled).toBe(false);
+
+    const contactInput = screen.getByLabelText("Contact") as HTMLInputElement;
+    expect(document.activeElement).not.toBe(contactInput);
+    fireEvent.click(jumpBtn);
+    expect(document.activeElement).toBe(contactInput);
+
+    rerender(
+      <CredentialsView
+        state={makeState(BUILT_IN_ROLES.host_owner)}
+        status={{ ...makeStatus(), open: false }}
+        available={true}
+        credentialsStatus={initialCredentials()}
+        run={okRunner()}
+      />,
+    );
+
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Request tournament key",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
   });
 });

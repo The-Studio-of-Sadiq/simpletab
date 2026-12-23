@@ -10,11 +10,14 @@ import {
   ViewContainer,
 } from "@theia/core/lib/browser";
 import { CommandRegistry } from "@theia/core/lib/common";
+import { MessageService } from "@theia/core/lib/common/message-service";
 import { inject, injectable, optional } from "@theia/core/shared/inversify";
+import { formatHostOpenError } from "./actions/extensions-actions";
 import { formatStatusBarText } from "./components/status-view";
 import { onLocaleChange, t } from "./i18n";
 import { SimpleTabStatusWidget } from "./simpletab-status-widget";
 import { TournamentStore } from "./store/tournament-store";
+import { WorkspaceTournamentFinder } from "./workspace-tournament";
 import { AllocationWidget } from "./views/allocation-widget";
 import { BreakWidget } from "./views/break-widget";
 import { ChangelogWidget } from "./views/changelog-widget";
@@ -452,6 +455,14 @@ export class SimpleTabContribution
   @optional()
   protected readonly pageNavigator?: PageNavigator;
 
+  @inject(WorkspaceTournamentFinder)
+  @optional()
+  protected readonly workspaceTournamentFinder?: WorkspaceTournamentFinder;
+
+  @inject(MessageService)
+  @optional()
+  protected readonly messageService?: MessageService;
+
   private lastPushedProjectorSeq: number | null = null;
   private lastPushedProjectorOpen: boolean | null = null;
 
@@ -478,9 +489,18 @@ export class SimpleTabContribution
     });
 
     await this.containerContribution.openView({ reveal: true });
-    const snapshot = await this.store.refresh();
+    let snapshot = await this.store.refresh();
     this.updateStatusBar(snapshot.status);
     await this.syncProjectorDisplayState(snapshot.status);
+
+    if (
+      snapshot.error === null &&
+      !snapshot.status.open &&
+      snapshot.status.device === undefined
+    ) {
+      await this.tryOpenWorkspaceTournament();
+      snapshot = this.store.getSnapshot();
+    }
 
     if (!snapshot.status.open) {
       await this.setupContribution.openView({ activate: true, reveal: true });
@@ -492,6 +512,36 @@ export class SimpleTabContribution
 
     if (this.credentialsService !== undefined) {
       await this.credentialsService.status();
+    }
+  }
+
+  private async tryOpenWorkspaceTournament(): Promise<void> {
+    if (this.workspaceTournamentFinder === undefined) {
+      return;
+    }
+    let dbPath: string | undefined;
+    try {
+      dbPath = await this.workspaceTournamentFinder.findSingleTournamentDb();
+    } catch {
+      // Listing the workspace folder must never block or crash start-up.
+      return;
+    }
+    if (dbPath === undefined) {
+      return;
+    }
+    try {
+      await this.store.openTournament(dbPath);
+    } catch (error) {
+      const notification = t("setup.reopenFailed", {
+        message: formatHostOpenError(error),
+      });
+      try {
+        void Promise.resolve(this.messageService?.error(notification)).catch(
+          () => undefined,
+        );
+      } catch {
+        // Notification errors must never crash start-up.
+      }
     }
   }
 

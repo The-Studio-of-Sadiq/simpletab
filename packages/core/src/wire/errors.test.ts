@@ -52,6 +52,7 @@ describe("wire error codes and HTTP status table", () => {
       message: "Ballot deadline has passed",
       retryAfterSeconds: 30,
       storedHostNumber: 2,
+      unclaimed: true,
       deadline: "2026-11-23T14:00:00.000Z",
       timeZone: "Asia/Dhaka",
     });
@@ -62,6 +63,7 @@ describe("wire error codes and HTTP status table", () => {
         message: "Ballot deadline has passed",
         retryAfterSeconds: 30,
         storedHostNumber: 2,
+        unclaimed: true,
         deadline: "2026-11-23T14:00:00.000Z",
         timeZone: "Asia/Dhaka",
       },
@@ -80,6 +82,7 @@ describe("wire error codes and HTTP status table", () => {
       message: "",
       retryAfterSeconds: -1,
       storedHostNumber: 0,
+      unclaimed: "yes",
       deadline: "2026-11-23T14:00:00Z",
       timeZone: "Mars",
     });
@@ -89,6 +92,7 @@ describe("wire error codes and HTTP status table", () => {
       expect(bad.errors.some((e) => e.startsWith("message:"))).toBe(true);
       expect(bad.errors.some((e) => e.startsWith("retryAfterSeconds:"))).toBe(true);
       expect(bad.errors.some((e) => e.startsWith("storedHostNumber:"))).toBe(true);
+      expect(bad.errors.some((e) => e.startsWith("unclaimed:"))).toBe(true);
       expect(bad.errors.some((e) => e.startsWith("deadline:"))).toBe(true);
       expect(bad.errors.some((e) => e.startsWith("timeZone:"))).toBe(true);
     }

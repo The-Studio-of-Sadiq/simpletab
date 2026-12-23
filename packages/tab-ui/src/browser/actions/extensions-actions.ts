@@ -21,6 +21,15 @@ export function isExtensionsLoadedError(message: string): boolean {
   return message.startsWith(EXTENSIONS_LOADED_ERROR_PREFIX);
 }
 
+/**
+ * Formats an error thrown when opening or creating a tournament, translating the host's
+ * extensions-loaded refusal into the localised user instruction.
+ */
+export function formatHostOpenError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return isExtensionsLoadedError(message) ? t("extensions.refusedToHost") : message;
+}
+
 type NoArgs = Record<string, never>;
 
 export interface InstallExtensionArgs {

@@ -13,10 +13,12 @@
     "test": "vitest run --root ../.. --project cli"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@peculiar/x509": "3.1.0",
     "@simpletab/core": "*",
     "@simpletab/host": "*",
     "reflect-metadata": "0.2.2",
-    "ws": "8.23.0"
+    "ws": "8.23.0",
+    "zod": "3.25.76"
   }
 }

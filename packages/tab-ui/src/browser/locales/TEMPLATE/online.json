@@ -3,5 +3,11 @@
   "online.title": "",
   "online.addonsLegend": "",
   "online.ballotsLegend": "",
-  "online.ballotCollectionModeLabel": ""
+  "online.ballotCollectionModeLabel": "",
+  "online.closeSectionTitle": "",
+  "online.closeSectionHint": "",
+  "online.closeButton": "",
+  "online.closingButton": "",
+  "online.closeConfirm": "",
+  "online.closedAt": ""
 }

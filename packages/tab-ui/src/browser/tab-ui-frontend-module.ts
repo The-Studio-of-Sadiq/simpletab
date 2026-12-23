@@ -80,6 +80,7 @@ import {
 } from "./store/tournament-store";
 import { PageNavigator } from "./workflow/page-navigation";
 import { TheiaTournamentWorkspaceOpener } from "./workspace-sync";
+import { WorkspaceTournamentFinder } from "./workspace-tournament";
 import "./style/simpletab-status.css";
 import "./style/simpletab.css";
 import "./style/simpletab-brand.css";
@@ -130,6 +131,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
 
   bind(TheiaTournamentWorkspaceOpener).toSelf().inSingletonScope();
   bind(TournamentWorkspaceOpener).toService(TheiaTournamentWorkspaceOpener);
+  bind(WorkspaceTournamentFinder).toSelf().inSingletonScope();
   bind(TournamentStore).toSelf().inSingletonScope();
   bind(PageNavigator).toSelf().inSingletonScope();
 

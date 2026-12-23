@@ -35,11 +35,13 @@ Work on CrabbyTab (Next.js + Firebase) to cut Firestore reads: the tournament li
 | **v0.1.0-alpha.1** | 12-14 | First release: a GitHub pre-release with the source and the recorded run's video as a release asset. No installer. | tag on 5363e2d |
 | Fixes after the alpha | 12-14 | The three issues from the recorded run: the tournament folder now opens when the "Tournament created" panel is left through the menu, Setup resets afterwards, and elimination ballot summaries no longer show "(0)". Checked in the running app. | 6c25a32 |
 | Windows installer | 12-23 | `npm run dist:win` builds an unsigned NSIS installer (0.1.0-alpha.2). The packaging config had left out better-sqlite3, the git plugins and the public-site files. Installed, driven through a full tournament and uninstalled on the development laptop. Published as the pre-release v0.1.0-alpha.2. | 110c059 |
+| Online run-through and AI connector | 12-23 | Both known issues fixed. `simpletab mcp` added. The online service run locally with the real app and a phone-sized browser. Fixed: a forgeable admin header; the tournament key sent to an unregistered default domain; a reissued key locking the host out; one refused check-in blocking every later ballot; the phone page failing on its second visit and never updating; the D1 storage warning always reading 0; Bangla on phones still "TODO"; no way to close a tournament online. Added: admin page, key request, close button. AI may also propose changes to teams, participants, motions, rooms and settings; the Proposals page shows before and after. | the commit "Fix the online service end to end and add an AI connector" |
 
 Check records for each milestone are in [docs/checks](../checks).
 
 ## Lessons that changed how the work is done
 
+- **Fakes hide what the platform does.** The phone page broke on every second visit because Cloudflare redirects `/index.html`; the tests' fake cache never did. Run the real page in a real browser against `wrangler dev`.
 - **Try it in the running app.** Passing tests and a clean build did not catch: a page that rendered blank, a toast on every menu click, and a window reload that could drop the wizard's saves. Each was found only by driving the built app.
 - **A delegate's "all checks pass" is a claim, not a result.** Rerun the checks. Twice a delegate reported lint as green with a type error still in a test.
 - **Never loosen a test to make it pass.** When a reference value disagrees, find out which side is wrong.

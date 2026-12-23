@@ -47,12 +47,13 @@ function makeState(): ProjectedState {
   } as unknown as ProjectedState;
 }
 
-function storeWithCdn() {
+function storeWithCdn(ballotsOrigin: string | null = "https://ballots.example.com") {
   return fakeStore(makeState(), undefined, {
     status: {
       onlineSettings: {
         ...DEFAULT_ONLINE_SETTINGS,
         cdnHost: "example.pages.dev",
+        ...(ballotsOrigin !== null ? { ballotsOrigin } : {}),
       },
     },
   });
@@ -99,7 +100,7 @@ describe("links actions", () => {
     expect(prompts.asked).toHaveLength(1);
   });
 
-  it("checks permission and cdn configuration in isEnabled", () => {
+  it("checks permission and cdn configuration in isEnabled", async () => {
     expect(
       regenerateLinksAction.isEnabled?.({
         ...storeWithCdn().store.getSnapshot(),
@@ -114,5 +115,24 @@ describe("links actions", () => {
       } as unknown as ProjectedState,
     };
     expect(regenerateLinksAction.isEnabled?.(withLinks)).toBe(true);
+
+    expect(
+      generateLinksAction.isEnabled?.({
+        ...storeWithCdn(null).store.getSnapshot(),
+      }),
+    ).toBe(false);
+
+    const qrOnlyHarness = fakeStore(makeState(), undefined, {
+      status: {
+        onlineSettings: {
+          ...DEFAULT_ONLINE_SETTINGS,
+          ballotCollection: "qr_only",
+        },
+      },
+    });
+    expect(generateLinksAction.isEnabled?.(qrOnlyHarness.store.getSnapshot())).toBe(true);
+    const qrResult = await directRunner(qrOnlyHarness.store)(generateLinksAction, { force: false });
+    expect(qrResult.ok).toBe(true);
+    expect(qrOnlyHarness.submitted[0]?.type).toBe("private_urls.regenerate");
   });
 });

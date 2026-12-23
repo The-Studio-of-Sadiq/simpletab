@@ -14,11 +14,11 @@ import { generateBenchTournament } from "../bench/generate";
 /**
  * M6 checkpoint (`npm run e2e:cli`): a WUDC-size tournament on a real host, with the BUILT
  * `simpletab` command run as a separate OS process for every CLI command. Passes when:
- * - an AI-paired CLI can propose one change in each of draw, allocation, results, break and
- *   releases, and a person accepts all five through the host;
+ * - an AI-paired CLI can propose changes across the draw, allocation, results, break and
+ *   releases areas, and a person accepts them through the host;
  * - the host's committed ops keep the proposer's `actorType: "ai"` in `proposedBy`, and the
  *   changelog contains each accept;
- * - an AI cannot resolve proposals, and an op outside the five categories is refused with
+ * - an AI cannot resolve proposals, and an op in a closed category is refused with
  *   `FORBIDDEN`;
  * - an expected version that the host changes before acceptance produces `VERSION_CONFLICT`,
  *   and a tab-director CLI can reject the stale proposal with a reason;
@@ -482,11 +482,11 @@ describe("M6 CLI and AI proposals checkpoint (e2e:cli)", () => {
     expect(aiAccept.stderr).toContain("Only a person can accept or reject proposals");
 
     const forbidden = await cli(aiDir, [
-      "op", "team.update", "--json", JSON.stringify({ team: { ...teams[0]!, name: "Nope" } }),
-    ], "team.update refusal");
+      "op", "checkin.set_venue", "--json", JSON.stringify({}),
+    ], "check-in refusal");
     expect(forbidden.code).toBe(1);
-    expect(asRecord(forbidden.value, "team.update refusal")).toMatchObject({ ok: false, code: "FORBIDDEN" });
-    expect(forbidden.stderr).toContain("The AI can only propose changes to the draw, allocation, results, break and releases");
+    expect(asRecord(forbidden.value, "check-in refusal")).toMatchObject({ ok: false, code: "FORBIDDEN" });
+    expect(forbidden.stderr).toContain("The AI can only propose changes to the draw, allocation, results, break, releases, participants, motions, venues and tournament settings");
 
     // A person changes the same record the stale proposal read, after the proposal was created.
     const staleState = asRecord((await cli(aiDir, ["show", "state"], "show state before stale proposal")).value, "stale state");

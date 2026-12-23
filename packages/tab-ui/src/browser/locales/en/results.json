@@ -70,7 +70,7 @@
   "results.qrInputPlaceholder": "Paste signed QR text code here…",
   "results.qrImportButton": "Import QR ballot",
   "results.qrEmptyError": "Paste a QR ballot text code first.",
-  "results.qrNeedsPrivateLinks": "QR import needs private links (M3).",
+  "results.qrNeedsPrivateLinks": "QR import needs private links.",
   "results.qrDecodeFailed": "Could not decode QR ballot.",
   "results.qrNoMatchingKey": "No participant link secret matched this QR ballot signature.",
   "results.qrWrongTournament": "QR ballot belongs to tournament \"{slug}\", not this tournament.",
@@ -129,5 +129,6 @@
   "results.reopenRoundButton": "Reopen round",
   "results.reopenOverrideReasonLabel": "Rule override reason (required if a later round already has a draw)",
   "results.reopenOverrideReasonPlaceholder": "Reason for reopening this round",
+  "results.setAsideWarning": "Warning: {count} online submission(s) were refused and set aside. Review them on the Status page.",
   "results.roundCancelledNote": "This round is cancelled."
 }

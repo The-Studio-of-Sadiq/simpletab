@@ -14,6 +14,8 @@ import { inputNumber, inputRequired, pickYesNo } from "./prompt-helpers";
 
 /** Widget id of the Credentials page. */
 export const CREDENTIALS_PAGE = "simpletab-credentials-widget";
+/** Widget id of the Online page. */
+export const ONLINE_PAGE = "simpletab-online-widget";
 
 export interface SmtpFormValues {
   host: string;
@@ -99,6 +101,33 @@ export function normalizeGithubRepo(value: string): string | undefined {
   return `${owner}/${repo}`;
 }
 
+export function normalizeBallotsOrigin(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return "";
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+  const isLocal =
+    parsed.protocol === "http:" &&
+    (parsed.hostname === "localhost" ||
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "[::1]");
+  if (parsed.protocol !== "https:" && !isLocal) {
+    return undefined;
+  }
+  if (
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.origin === "null"
+  ) {
+    return undefined;
+  }
+  return parsed.origin;
+}
+
 /** Validates one online-settings form field before it reaches the host. */
 export function normalizeOnlinePatch(
   patch: Partial<OnlineSettings>,
@@ -110,6 +139,13 @@ export function normalizeOnlinePatch(
       return { errorKey: "credentials.cdnHostInvalid" };
     }
     next.cdnHost = host;
+  }
+  if (next.ballotsOrigin !== undefined) {
+    const origin = normalizeBallotsOrigin(next.ballotsOrigin);
+    if (origin === undefined) {
+      return { errorKey: "credentials.ballotsOriginInvalid" };
+    }
+    next.ballotsOrigin = origin;
   }
   if (next.cloudflareAccountId !== undefined) {
     const account = next.cloudflareAccountId.trim().toLowerCase();
@@ -170,6 +206,8 @@ export interface CredentialActionSuccess {
   status: CredentialStatusEntry[];
   test?: CredentialTestResult;
   onlineSettings?: OnlineSettings;
+  requestedAt?: string;
+  closedAt?: string;
 }
 
 export interface CredentialActionFailure {
@@ -263,6 +301,18 @@ export const setCredentialSecretAction = defineAction<SetSecretArgs, CredentialA
     }
     try {
       await credentials.set(name, serialized.value);
+      if (name === "tournamentKey") {
+        const hostStatus = ctx.store.getStatus();
+        const online = hostStatus.onlineSettings;
+        if (
+          hostStatus.open &&
+          online?.ballotPortal === true &&
+          online.ballotCollection !== "qr_only" &&
+          online.closedAt === undefined
+        ) {
+          void ctx.store.pullNow().catch(() => undefined);
+        }
+      }
       return { ok: true, status: await credentials.status() };
     } catch (error) {
       return { ok: false, errors: [error instanceof Error ? error.message : String(error)] };
@@ -351,6 +401,7 @@ type OnlineField =
   | "ballotCollection"
   | "trustSignedBallots"
   | "cdnHost"
+  | "ballotsOrigin"
   | "cloudflareAccountId"
   | "pagesProject"
   | "githubRepo";
@@ -363,6 +414,7 @@ const ONLINE_FIELDS: ReadonlyArray<{ value: OnlineField; labelKey: string }> = [
   { value: "ballotCollection", labelKey: "credentials.ballotCollectionLabel" },
   { value: "trustSignedBallots", labelKey: "credentials.switchTrustSignedBallots" },
   { value: "cdnHost", labelKey: "credentials.cdnHostLabel" },
+  { value: "ballotsOrigin", labelKey: "credentials.ballotsOriginLabel" },
   { value: "cloudflareAccountId", labelKey: "credentials.pagesAccountLabel" },
   { value: "pagesProject", labelKey: "credentials.pagesProjectLabel" },
   { value: "githubRepo", labelKey: "credentials.githubRepoLabel" },
@@ -378,6 +430,7 @@ const BOOLEAN_FIELDS: ReadonlySet<OnlineField> = new Set([
 
 const TEXT_PROMPT_KEYS: Partial<Record<OnlineField, string>> = {
   cdnHost: "action.credentials.cdnHostPrompt",
+  ballotsOrigin: "action.credentials.ballotsOriginPrompt",
   cloudflareAccountId: "action.credentials.pagesAccountPrompt",
   pagesProject: "action.credentials.pagesProjectPrompt",
   githubRepo: "action.credentials.githubRepoPrompt",
@@ -458,10 +511,136 @@ export const updateOnlineSettingsAction = defineAction<
   },
 });
 
+export interface RequestServiceKeyArgs {
+  contact: string;
+  note?: string;
+}
+
+export const requestServiceKeyAction = defineAction<
+  RequestServiceKeyArgs,
+  CredentialActionResult
+>({
+  id: "simpletab.credentials.request-key",
+  labelKey: "action.credentials.requestKey",
+  page: CREDENTIALS_PAGE,
+  isEnabled(snapshot) {
+    return snapshot.status.open && canManage(snapshot.state);
+  },
+  async prompt(ctx) {
+    const contact = await inputRequired(
+      ctx,
+      t("action.credentials.requestKeyContactPrompt"),
+      undefined,
+    );
+    if (contact === undefined) {
+      return undefined;
+    }
+    const note = await ctx.prompts.input(
+      t("action.credentials.requestKeyNotePrompt"),
+      { optional: true },
+    );
+    if (note === undefined) {
+      return undefined;
+    }
+    const trimmedNote = note.trim();
+    return {
+      contact,
+      ...(trimmedNote.length > 0 ? { note: trimmedNote } : {}),
+    };
+  },
+  async run(ctx, { contact, note }) {
+    if (!ctx.store.getStatus().open) {
+      return { ok: false, errors: [t("credentials.noTournamentOnline")] };
+    }
+    if (!canManage(ctx.store.getState())) {
+      return { ok: false, errors: [t("credentials.restrictedBody")] };
+    }
+    const trimmedContact = contact.trim();
+    if (trimmedContact.length === 0) {
+      return { ok: false, errors: [t("credentials.requestKeyContactRequired")] };
+    }
+    const trimmedNote = note?.trim();
+    try {
+      const result = await ctx.store.requestServiceKey({
+        contact: trimmedContact,
+        ...(trimmedNote !== undefined && trimmedNote.length > 0
+          ? { note: trimmedNote }
+          : {}),
+      });
+      if (!result.ok) {
+        return { ok: false, errors: [result.error] };
+      }
+      return {
+        ok: true,
+        status: [],
+        requestedAt: result.requestedAt,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        errors: [error instanceof Error ? error.message : String(error)],
+      };
+    }
+  },
+});
+
+export const closeOnlineBallotsAction = defineAction<
+  Record<string, never>,
+  CredentialActionResult
+>({
+  id: "simpletab.online.close-ballots",
+  labelKey: "action.online.closeBallots",
+  page: ONLINE_PAGE,
+  isEnabled(snapshot) {
+    return (
+      snapshot.status.open &&
+      canManage(snapshot.state) &&
+      snapshot.status.onlineSettings?.closedAt === undefined
+    );
+  },
+  async prompt(ctx) {
+    if (!ctx.store.getStatus().open) {
+      return undefined;
+    }
+    const confirmed = await ctx.prompts.confirm(
+      t("action.online.confirmCloseTitle"),
+      t("action.online.confirmCloseMessage"),
+    );
+    return confirmed ? {} : undefined;
+  },
+  async run(ctx) {
+    if (!ctx.store.getStatus().open) {
+      return { ok: false, errors: [t("credentials.noTournamentOnline")] };
+    }
+    if (!canManage(ctx.store.getState())) {
+      return { ok: false, errors: [t("credentials.restrictedBody")] };
+    }
+    try {
+      const result = await ctx.store.closeOnlineBallots();
+      if (!result.ok) {
+        return { ok: false, errors: [result.error] };
+      }
+      return {
+        ok: true,
+        status: [],
+        closedAt: result.closedAt,
+        onlineSettings: result.onlineSettings,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        errors: [error instanceof Error ? error.message : String(error)],
+      };
+    }
+  },
+});
+
 /** One command per credentials operation; no host call is duplicated in the page. */
 export const CREDENTIALS_ACTIONS = [
   setCredentialSecretAction,
   clearCredentialSecretAction,
   testCredentialSecretAction,
   updateOnlineSettingsAction,
+  requestServiceKeyAction,
+  closeOnlineBallotsAction,
 ] as const;

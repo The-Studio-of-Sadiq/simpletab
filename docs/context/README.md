@@ -1,6 +1,6 @@
 # Start here: SimpleTab in one page
 
-For a person or an AI assistant picking this project up with no memory of earlier work. Last updated 2026-12-14, at commit 5363e2d (tag `v0.1.0-alpha.1`).
+For a person or an AI assistant picking this project up with no memory of earlier work. Last updated 2026-12-23.
 
 ## What SimpleTab is
 
@@ -45,6 +45,8 @@ On 2026-12-14 a complete 16-team BP tournament (wizard, CSV import, three rounds
 
 **Second release:** [v0.1.0-alpha.2](https://github.com/The-Studio-of-Sadiq/simpletab/releases/tag/v0.1.0-alpha.2), a pre-release on 2026-12-23 with the first Windows installer (143 MB, unsigned). It was tested on the development laptop: install, a full 16-team tournament in the installed app, projector, terminal, git plugin, uninstall. How to build it, and two issues the test found, are in [working-notes.md](working-notes.md#building-the-windows-installer).
 
+**After alpha.2 (2026-12-23, amendment 9, approved the same day):** both issues above are fixed; an MCP connector (`simpletab mcp`) lets AI apps such as Kilo Code read the tournament and propose changes; the online service was run end to end locally for the first time, which found and fixed several serious faults ([history.md](history.md)). All unit and end-to-end suites pass (2,147 unit tests, 1 skipped). Nothing was deployed to a real Cloudflare account.
+
 The largest gap is not code: **nothing has been tried with real accounts, two real laptops, or a real tournament.** The list is in [working-notes.md](working-notes.md#not-yet-tried-for-real).
 
 ## How the app is organised for the user (amendment 8)
@@ -66,9 +68,10 @@ The menu follows the order of a tournament:
 
 ## Likely next steps
 
-1. Try the alpha for real: two laptops, a Cloudflare account, a GitHub archive repository, a rehearsal tournament. Try the Windows installer on a second machine.
-2. M10 open registration (`simpletab-ballots` and the host).
-3. Publish `@simpletab/core` to npm so `simpletab-ballots` stops depending on it by file path.
-4. Apply the brand to the public site and the phone web app.
-5. Run an EGM drift report of the design against the code.
-6. M11 bubble-sheet ballots.
+1. Deploy `simpletab-ballots` to the author's Cloudflare account (`docs/deploy.md` there; needs `npx wrangler login` by the author), then a new alpha with these fixes.
+2. Try the alpha for real: two laptops, a Cloudflare account, a GitHub archive repository, a rehearsal tournament. Try the Windows installer on a second machine.
+3. M10 open registration (`simpletab-ballots` and the host).
+4. Publish `@simpletab/core` to npm so `simpletab-ballots` stops depending on it by file path.
+5. Apply the brand to the public site and the phone web app.
+6. Run an EGM drift report of the design against the code.
+7. M11 bubble-sheet ballots.

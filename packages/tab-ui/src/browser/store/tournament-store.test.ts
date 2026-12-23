@@ -125,10 +125,18 @@ describe("TournamentStore", () => {
       runFullCheck: vi.fn(async () => ({ ok: true })),
       getOnlineSettings: vi.fn(async () => ({ ...DEFAULT_ONLINE_SETTINGS })),
       updateOnlineSettings: vi.fn(async (patch) => ({ ...DEFAULT_ONLINE_SETTINGS, ...patch })),
+      requestServiceKey: vi.fn(async () => ({ ok: true as const, requestedAt: "2026-11-24T10:00:00.000Z" })),
+      closeOnlineBallots: vi.fn(async () => ({
+        ok: true as const,
+        closedAt: "2026-11-24T20:00:00.000Z",
+        onlineSettings: { ...DEFAULT_ONLINE_SETTINGS, closedAt: "2026-11-24T20:00:00.000Z" },
+      })),
       getChangelog: vi.fn(async () => []),
       getOpUndoInfo: vi.fn(async () => []),
       getSyncStatus: vi.fn(async () => OFF_SYNC_STATUS),
       pullNow: vi.fn(async () => OFF_SYNC_STATUS),
+      retrySetAsideSubmission: vi.fn(async () => OFF_SYNC_STATUS),
+      dismissSetAsideSubmission: vi.fn(async () => OFF_SYNC_STATUS),
       publishNow: vi.fn(async () => ({ state: "idle" as const })),
       getPublishStatus: vi.fn(async () => ({ state: "idle" as const })),
       archiveNow: vi.fn(async () => ({ state: "idle" as const })),
@@ -233,10 +241,18 @@ describe("TournamentStore", () => {
       runFullCheck: vi.fn(async () => ({ ok: true })),
       getOnlineSettings: vi.fn(async () => ({ ...DEFAULT_ONLINE_SETTINGS })),
       updateOnlineSettings: vi.fn(async (patch) => ({ ...DEFAULT_ONLINE_SETTINGS, ...patch })),
+      requestServiceKey: vi.fn(async () => ({ ok: true as const, requestedAt: "2026-11-24T10:00:00.000Z" })),
+      closeOnlineBallots: vi.fn(async () => ({
+        ok: true as const,
+        closedAt: "2026-11-24T20:00:00.000Z",
+        onlineSettings: { ...DEFAULT_ONLINE_SETTINGS, closedAt: "2026-11-24T20:00:00.000Z" },
+      })),
       getChangelog: vi.fn(async () => []),
       getOpUndoInfo: vi.fn(async () => []),
       getSyncStatus: vi.fn(async () => OFF_SYNC_STATUS),
       pullNow: vi.fn(async () => OFF_SYNC_STATUS),
+      retrySetAsideSubmission: vi.fn(async () => OFF_SYNC_STATUS),
+      dismissSetAsideSubmission: vi.fn(async () => OFF_SYNC_STATUS),
       publishNow: vi.fn(async () => ({ state: "idle" as const })),
       getPublishStatus: vi.fn(async () => ({ state: "idle" as const })),
       archiveNow: vi.fn(async () => ({ state: "idle" as const })),
@@ -332,10 +348,18 @@ describe("TournamentStore", () => {
       runFullCheck: vi.fn(async () => ({ ok: true })),
       getOnlineSettings: vi.fn(async () => ({ ...DEFAULT_ONLINE_SETTINGS })),
       updateOnlineSettings: vi.fn(async (patch) => ({ ...DEFAULT_ONLINE_SETTINGS, ...patch })),
+      requestServiceKey: vi.fn(async () => ({ ok: true as const, requestedAt: "2026-11-24T10:00:00.000Z" })),
+      closeOnlineBallots: vi.fn(async () => ({
+        ok: true as const,
+        closedAt: "2026-11-24T20:00:00.000Z",
+        onlineSettings: { ...DEFAULT_ONLINE_SETTINGS, closedAt: "2026-11-24T20:00:00.000Z" },
+      })),
       getChangelog: vi.fn(async () => []),
       getOpUndoInfo: vi.fn(async () => []),
       getSyncStatus: vi.fn(async () => OFF_SYNC_STATUS),
       pullNow: vi.fn(async () => OFF_SYNC_STATUS),
+      retrySetAsideSubmission: vi.fn(async () => OFF_SYNC_STATUS),
+      dismissSetAsideSubmission: vi.fn(async () => OFF_SYNC_STATUS),
       publishNow: vi.fn(async () => ({ state: "idle" as const })),
       getPublishStatus: vi.fn(async () => ({ state: "idle" as const })),
       archiveNow: vi.fn(async () => ({ state: "idle" as const })),
@@ -368,6 +392,81 @@ describe("TournamentStore", () => {
     expect(cancelled).toEqual({ ok: true, lockId: "lock-1" });
     expect(cancelLongMock).toHaveBeenCalledWith("lock-1");
     expect(store.getStatus().locks).toEqual([]);
+    store.dispose();
+  });
+
+  it("refreshes cached status when closeOnlineBallots succeeds", async () => {
+    let closedSettings = { ...DEFAULT_ONLINE_SETTINGS, ballotPortal: true };
+    const closeMock = vi.fn<HostService["closeOnlineBallots"]>(async () => {
+      closedSettings = {
+        ...DEFAULT_ONLINE_SETTINGS,
+        ballotPortal: false,
+        closedAt: "2026-11-24T20:00:00.000Z",
+      };
+      return {
+        ok: true as const,
+        closedAt: "2026-11-24T20:00:00.000Z",
+        onlineSettings: closedSettings,
+      };
+    });
+    const hostService: HostService = {
+      setClient: vi.fn(),
+      dispose: vi.fn(),
+      status: vi.fn(async () => ({
+        open: true,
+        slug: "demo",
+        headSeq: 1,
+        locks: [],
+        onlineSettings: closedSettings,
+      })),
+      openTournament: vi.fn(),
+      createDemoTournament: vi.fn(),
+      createTournament: vi.fn(),
+      submit: vi.fn(),
+      undo: vi.fn(),
+      getLocks: vi.fn(async () => []),
+      cancelLong: vi.fn(async (lockId: string) => ({ ok: true as const, lockId })),
+      getState: vi.fn(async () => makeProjectedState(1)),
+      getDisplayState: vi.fn(async () => makeProjectedState(1)),
+      runFullCheck: vi.fn(async () => ({ ok: true })),
+      getOnlineSettings: vi.fn(async () => closedSettings),
+      updateOnlineSettings: vi.fn(async (patch) => ({ ...closedSettings, ...patch })),
+      requestServiceKey: vi.fn(async () => ({ ok: true as const, requestedAt: "2026-11-24T10:00:00.000Z" })),
+      closeOnlineBallots: closeMock,
+      getChangelog: vi.fn(async () => []),
+      getOpUndoInfo: vi.fn(async () => []),
+      getSyncStatus: vi.fn(async () => OFF_SYNC_STATUS),
+      pullNow: vi.fn(async () => OFF_SYNC_STATUS),
+      retrySetAsideSubmission: vi.fn(async () => OFF_SYNC_STATUS),
+      dismissSetAsideSubmission: vi.fn(async () => OFF_SYNC_STATUS),
+      publishNow: vi.fn(async () => ({ state: "idle" as const })),
+      getPublishStatus: vi.fn(async () => ({ state: "idle" as const })),
+      archiveNow: vi.fn(async () => ({ state: "idle" as const })),
+      getArchiveStatus: vi.fn(async () => ({ state: "idle" as const })),
+      getDevicesStatus: vi.fn(),
+      setDevicesEnabled: vi.fn(),
+      issuePairingCode: vi.fn(),
+      cancelPairingCode: vi.fn(),
+      approveJoin: vi.fn(),
+      rejectJoin: vi.fn(),
+      removeDevice: vi.fn(),
+      startJoin: vi.fn(),
+      getJoinProgress: vi.fn(async () => ({ state: "idle" as const })),
+      leaveHost: vi.fn(),
+      dismissRejectedEdits: vi.fn(),
+      setPresence: vi.fn(),
+      promoteToHost: vi.fn(),
+      exportDeviceCopy: vi.fn(),
+      setSuccession: vi.fn(),
+      receiveQrBallot: vi.fn(),
+    };
+
+    const store = new TournamentStore(hostService);
+    const res = await store.closeOnlineBallots();
+    expect(res.ok).toBe(true);
+    expect(closeMock).toHaveBeenCalledTimes(1);
+    expect(store.getStatus().onlineSettings?.closedAt).toBe("2026-11-24T20:00:00.000Z");
+    expect(store.getStatus().onlineSettings?.ballotPortal).toBe(false);
     store.dispose();
   });
 });
